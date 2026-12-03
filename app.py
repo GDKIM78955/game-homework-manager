@@ -1173,7 +1173,7 @@ with tab_loa:
 
 
 # ==============================================================================
-# 탭 2: 💰 천하제일상 거상 화면 (2클라 반자사 + 1클라 장사 + 시세보정 % + CSV 다운로드)
+# 탭 2: 💰 천하제일상 거상 화면 (2클라 반자사 + 1클라 매입/판매 장부 + 시세족보)
 # ==============================================================================
 with tab_gersang:
     render_game_timer("gersang", "천하제일상 거상", default_min=60)
@@ -1273,7 +1273,6 @@ with tab_gersang:
 
             st.divider()
 
-            # ✨ 업그레이드: 2클라 목표템 자유 추가/수정/삭제 & 즉시 재계산
             t_head1, t_head2 = st.columns([2.2, 1.0])
             with t_head1:
                 st.markdown("##### 🎯 2. 다음 단계 목표 템 목록 (자유 추가·수정·삭제)")
@@ -1392,44 +1391,191 @@ with tab_gersang:
 
             st.divider()
 
-            st.markdown("##### 📥 1. 물건 구매(매입) 등록하기")
-            b_c1, b_c2, b_c3, b_c4 = st.columns([2, 1.5, 1, 1.2])
-            with b_c1:
-                in_item = st.text_input("아이템 이름", placeholder="예: 기린의뿔, 각성석", key="gs_in_item")
-            with b_c2:
-                in_price = st.number_input("개당 산 가격 (만 전)", min_value=0.0, value=1000.0, step=100.0, format="%.0f", key="gs_in_price")
-            with b_c3:
-                in_qty = st.number_input("수량 (개)", min_value=1, value=1, step=1, key="gs_in_qty")
-            with b_c4:
-                st.write("")
-                if st.button("➕ 매입 장부에 추가", type="primary", use_container_width=True):
-                    if in_item.strip():
-                        new_id = max([t.get("id", 0) for t in trades], default=0) + 1
-                        trades.append({
-                            "id": new_id, "item_name": in_item.strip(), "buy_price": float(in_price),
-                            "qty": int(in_qty), "buy_date": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
-                            "status": "보유중", "sell_price": 0.0, "sell_date": "", "net_profit": 0.0
-                        })
+            # ── 1. 매입 등록 / 판매 등록 전용 폼 (판매 시 기존 보유 매물 FIFO 자동 차감 + 과거 내역 영구 보존) ──
+            gs_tab_buy, gs_tab_sell = st.tabs(["📥 1-A. 매입(구매) 장부 등록", "📤 1-B. 판매 장부 등록 (보유 매물 자동 차감)"])
+
+            with gs_tab_buy:
+                b_c1, b_c2, b_c3, b_c4 = st.columns([2, 1.5, 1, 1.2])
+                with b_c1:
+                    in_item = st.text_input("아이템 이름", placeholder="예: 기린의뿔, 각성석", key="gs_in_item")
+                with b_c2:
+                    in_price = st.number_input("개당 산 가격 (만 전)", min_value=0.0, value=1000.0, step=100.0, format="%.0f", key="gs_in_price")
+                with b_c3:
+                    in_qty = st.number_input("수량 (개)", min_value=1, value=1, step=1, key="gs_in_qty")
+                with b_c4:
+                    st.write("")
+                    if st.button("➕ 매입 장부에 추가", type="primary", use_container_width=True):
+                        if in_item.strip():
+                            new_id = max([t.get("id", 0) for t in trades], default=0) + 1
+                            trades.append({
+                                "id": new_id, "item_name": in_item.strip(), "buy_price": float(in_price),
+                                "qty": int(in_qty), "buy_date": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+                                "status": "보유중", "sell_price": 0.0, "sell_date": "", "net_profit": 0.0
+                            })
+                            save_json_local(GERSANG_FILE, gs_data)
+                            st.session_state.gs_dirty = True
+                            st.session_state.gs_editor_ver += 1
+                            st.toast(f"✅ [{in_item.strip()}] {fmt_man(in_price)} × {in_qty}개 매입 등록 완료!")
+                            st.rerun()
+                        else:
+                            st.warning("아이템 이름을 입력해 주세요!")
+
+                if in_item.strip():
+                    same_hist = [t for t in trades if t.get("item_name") == in_item.strip()]
+                    if same_hist:
+                        tot_q = sum(int(t.get("qty", 1)) for t in same_hist)
+                        avg_b = sum(float(t.get("buy_price", 0)) * int(t.get("qty", 1)) for t in same_hist) / tot_q
+                        max_b = max(float(t.get("buy_price", 0)) for t in same_hist)
+                        min_b = min(float(t.get("buy_price", 0)) for t in same_hist)
+                        same_sold = [t for t in same_hist if t.get("status") == "판매완료"]
+                        sell_hint = ""
+                        if same_sold:
+                            sq = sum(int(t.get("qty", 1)) for t in same_sold)
+                            avg_s = sum(float(t.get("sell_price", 0)) * int(t.get("qty", 1)) for t in same_sold) / sq
+                            sell_hint = f" | 과거 평균 판매가 **{fmt_man(avg_s)}**"
+                        st.caption(f"💡 **[{in_item.strip()}] 내 과거 족보:** 평균 매입가 **{fmt_man(avg_b)}** (최고 {fmt_man(max_b)} / 최저 {fmt_man(min_b)}){sell_hint}")
+
+            with gs_tab_sell:
+                # 보유 중인 아이템별 요약 집계
+                held_by_name = {}
+                for t in holding_list:
+                    nm = t["item_name"]
+                    held_by_name.setdefault(nm, {"qty": 0, "cost_sum": 0.0, "batches": []})
+                    q = int(t.get("qty", 1))
+                    bp = float(t.get("buy_price", 0))
+                    held_by_name[nm]["qty"] += q
+                    held_by_name[nm]["cost_sum"] += bp * q
+                    held_by_name[nm]["batches"].append(t)
+
+                DIRECT_SELL_OPT = "✏️ 직접 입력 (보유 목록 외 단건/드랍템 바로 판매 등록)"
+                sell_item_options = sorted(held_by_name.keys()) + [DIRECT_SELL_OPT]
+                sel_sell_item = st.selectbox(
+                    "판매할 아이템 선택 (보유 매물 선택 시 먼저 산 물량부터 자동 차감 · 과거 내역 보존)",
+                    sell_item_options,
+                    key=f"gs_sell_sel_{st.session_state.gs_editor_ver}"
+                )
+
+                if sel_sell_item == DIRECT_SELL_OPT:
+                    ds_c1, ds_c2, ds_c3, ds_c4 = st.columns([1.8, 1.2, 1.2, 0.9])
+                    with ds_c1:
+                        ds_name = st.text_input("아이템 이름", placeholder="예: 상재템, 미등록 매물", key="gs_ds_name")
+                    with ds_c2:
+                        ds_buy = st.number_input("개당 원가(만, 드랍=0)", min_value=0.0, value=0.0, step=100.0, format="%.0f", key="gs_ds_buy")
+                    with ds_c3:
+                        ds_sell = st.number_input("개당 판매가 (만 전)", min_value=0.0, value=1000.0, step=100.0, format="%.0f", key="gs_ds_sell")
+                    with ds_c4:
+                        ds_qty = st.number_input("수량", min_value=1, value=1, step=1, key="gs_ds_qty")
+
+                    est_ds_net = round((ds_sell * 0.98 - ds_buy) * ds_qty, 1)
+                    st.caption(f"👉 2% 수수료 공제 후 순수익: **`{'+' if est_ds_net >= 0 else ''}{fmt_man(est_ds_net)}`** (바로 판매완료 기록으로 저장되어 시세 족보에 누적됩니다)")
+                    if st.button("💰 판매 장부에 직접 등록", type="primary", use_container_width=True, key="gs_btn_direct_sell"):
+                        if ds_name.strip():
+                            new_id = max([t.get("id", 0) for t in trades], default=0) + 1
+                            now_str_sell = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+                            trades.append({
+                                "id": new_id, "item_name": ds_name.strip(), "buy_price": float(ds_buy),
+                                "qty": int(ds_qty), "buy_date": now_str_sell,
+                                "status": "판매완료", "sell_price": float(ds_sell),
+                                "sell_date": now_str_sell, "net_profit": est_ds_net
+                            })
+                            save_json_local(GERSANG_FILE, gs_data)
+                            st.session_state.gs_dirty = True
+                            st.session_state.gs_editor_ver += 1
+                            st.toast(f"💰 [{ds_name.strip()}] {ds_qty}개 판매 등록 완료! (순수익 {fmt_man(est_ds_net)})")
+                            st.rerun()
+                        else:
+                            st.warning("아이템 이름을 입력해 주세요!")
+                else:
+                    h_info = held_by_name[sel_sell_item]
+                    h_qty_max = h_info["qty"]
+                    h_avg_buy = h_info["cost_sum"] / h_qty_max
+                    h_be_price = math.ceil(h_avg_buy / 0.98)
+
+                    # 과거 판매 이력 참고 표시
+                    past_sells = [t for t in sold_list if t.get("item_name") == sel_sell_item]
+                    past_sell_txt = ""
+                    if past_sells:
+                        ps_q = sum(int(t.get("qty", 1)) for t in past_sells)
+                        ps_avg = sum(float(t.get("sell_price", 0)) * int(t.get("qty", 1)) for t in past_sells) / ps_q
+                        ps_max = max(float(t.get("sell_price", 0)) for t in past_sells)
+                        ps_min = min(float(t.get("sell_price", 0)) for t in past_sells)
+                        past_sell_txt = f" | 과거 판매 시세: 평균 **{fmt_man(ps_avg)}** (최고 {fmt_man(ps_max)} / 최저 {fmt_man(ps_min)})"
+
+                    s_c1, s_c2, s_c3 = st.columns([1.4, 1.0, 1.3])
+                    with s_c1:
+                        sell_price_in = st.number_input(
+                            "개당 판매가 (만 전)",
+                            min_value=0.0, value=float(h_be_price), step=100.0, format="%.0f",
+                            key=f"gs_sell_p_{sel_sell_item}_{st.session_state.gs_editor_ver}"
+                        )
+                    with s_c2:
+                        sell_qty_in = st.number_input(
+                            f"판매 수량 (최대 {h_qty_max}개)",
+                            min_value=1, max_value=int(h_qty_max), value=int(h_qty_max), step=1,
+                            key=f"gs_sell_q_{sel_sell_item}_{st.session_state.gs_editor_ver}"
+                        )
+                    with s_c3:
+                        st.write("")
+                        do_fifo_sell = st.button("💰 판매 등록 & 보유 자동 차감", type="primary", use_container_width=True, key="gs_btn_fifo_sell")
+
+                    # 선입선출(FIFO) 예상 손익 미리 계산
+                    sim_rem = int(sell_qty_in)
+                    sim_cost = 0.0
+                    for b in sorted(h_info["batches"], key=lambda x: x.get("id", 0)):
+                        bq = int(b.get("qty", 1))
+                        take = min(sim_rem, bq)
+                        sim_cost += float(b.get("buy_price", 0)) * take
+                        sim_rem -= take
+                        if sim_rem <= 0:
+                            break
+                    est_fifo_net = round((sell_price_in * 0.98 * sell_qty_in) - sim_cost, 1)
+                    st.caption(
+                        f"📦 **현재 보유 `{h_qty_max}개`** (평단 **{fmt_man(h_avg_buy)}** / 2%본전 **{h_be_price:,}만**){past_sell_txt}\n\n"
+                        f"👉 지금 **`{sell_qty_in}개`**를 **`{fmt_man(sell_price_in)}`**에 팔면 선입선출 기준 예상 순수익: "
+                        f"**`{'🟢 +' if est_fifo_net >= 0 else '🔴 '}{fmt_man(est_fifo_net)}`**"
+                    )
+
+                    if do_fifo_sell:
+                        now_str_sell = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+                        rem_to_sell = int(sell_qty_in)
+                        total_realized = 0.0
+                        sorted_batches = sorted(h_info["batches"], key=lambda x: x.get("id", 0))
+
+                        for batch in sorted_batches:
+                            if rem_to_sell <= 0:
+                                break
+                            cur_q = int(batch.get("qty", 1))
+                            bp = float(batch.get("buy_price", 0))
+                            if rem_to_sell >= cur_q:
+                                net = round((sell_price_in * 0.98 - bp) * cur_q, 1)
+                                batch["sell_price"] = float(sell_price_in)
+                                batch["sell_date"] = now_str_sell
+                                batch["net_profit"] = net
+                                batch["status"] = "판매완료"
+                                total_realized += net
+                                rem_to_sell -= cur_q
+                            else:
+                                batch["qty"] = cur_q - rem_to_sell
+                                net = round((sell_price_in * 0.98 - bp) * rem_to_sell, 1)
+                                new_id = max([t.get("id", 0) for t in trades], default=0) + 1
+                                trades.append({
+                                    "id": new_id, "item_name": batch["item_name"], "buy_price": bp,
+                                    "qty": int(rem_to_sell), "buy_date": batch.get("buy_date", ""),
+                                    "status": "판매완료", "sell_price": float(sell_price_in),
+                                    "sell_date": now_str_sell, "net_profit": net
+                                })
+                                total_realized += net
+                                rem_to_sell = 0
+
                         save_json_local(GERSANG_FILE, gs_data)
                         st.session_state.gs_dirty = True
                         st.session_state.gs_editor_ver += 1
-                        st.toast(f"✅ [{in_item.strip()}] {fmt_man(in_price)} × {in_qty}개 매입 등록 완료!")
+                        st.toast(f"💰 [{sel_sell_item}] {sell_qty_in}개 판매 정산 완료! (순수익 {fmt_man(total_realized)})")
                         st.rerun()
-                    else:
-                        st.warning("아이템 이름을 입력해 주세요!")
-
-            if in_item.strip():
-                same_hist = [t for t in trades if t.get("item_name") == in_item.strip()]
-                if same_hist:
-                    tot_q = sum(int(t.get("qty", 1)) for t in same_hist)
-                    avg_b = sum(float(t.get("buy_price", 0)) * int(t.get("qty", 1)) for t in same_hist) / tot_q
-                    max_b = max(float(t.get("buy_price", 0)) for t in same_hist)
-                    min_b = min(float(t.get("buy_price", 0)) for t in same_hist)
-                    st.caption(f"💡 **[{in_item.strip()}] 내 과거 족보:** 평균 매입가 **{fmt_man(avg_b)}** | 최고 비싸게 산 금액 **{fmt_man(max_b)}** | 최저 매입가 **{fmt_man(min_b)}** (누적 {tot_q}개 거래)")
 
             st.divider()
 
-            st.markdown("##### 📦 2. 현재 보유 매물장 (더블클릭해 이름/산 가격/수량 바로 수정 가능!)")
+            st.markdown("##### 📦 2. 현재 보유 매물장 (더블클릭 수정 · 체크박스로도 즉시 판매 가능)")
             if not holding_list:
                 st.info("현재 보유 중인 장사 매물이 없습니다. 위에서 구매한 물건을 등록해 보세요!")
             else:
@@ -1532,7 +1678,7 @@ with tab_gersang:
 
             st.divider()
 
-            with st.expander("📖 3. 나의 매입 족보 (시세 변동 `%` 보정 지원) & 과거 영수증 수정/복구/엑셀 다운로드", expanded=False):
+            with st.expander("📖 3. 나의 매입·판매 시세 족보 (시세 `%` 보정 지원) & 과거 영수증 수정/복구/엑셀 다운로드", expanded=False):
                 if not trades:
                     st.caption("아직 등록된 거래 내역이 없습니다.")
                 else:
@@ -1567,7 +1713,10 @@ with tab_gersang:
                         jokbo_map.setdefault(nm, {
                             "아이템명": nm, "총 매입수량": 0, "매입합계": 0.0,
                             "최고 매입가": 0.0, "최저 매입가": float('inf'),
-                            "판매수량": 0, "판매합계": 0.0, "누적 순수익": 0.0, "최근 거래일": ""
+                            "판매수량": 0, "판매합계": 0.0,
+                            "최고 판매가": 0.0, "최저 판매가": float('inf'),
+                            "최근 판매가": 0.0, "최근 판매일": "",
+                            "누적 순수익": 0.0, "최근 거래일": ""
                         })
                         jb = jokbo_map[nm]
                         q = int(t.get("qty", 1))
@@ -1579,8 +1728,15 @@ with tab_gersang:
                         if str(t.get("buy_date", "")) > jb["최근 거래일"]:
                             jb["최근 거래일"] = str(t.get("buy_date", ""))[:10]
                         if t.get("status") == "판매완료":
+                            sp = float(t.get("sell_price", 0))
+                            sd = str(t.get("sell_date", ""))
                             jb["판매수량"] += q
-                            jb["판매합계"] += float(t.get("sell_price", 0)) * q
+                            jb["판매합계"] += sp * q
+                            if sp > jb["최고 판매가"]: jb["최고 판매가"] = sp
+                            if sp < jb["최저 판매가"]: jb["최저 판매가"] = sp
+                            if sd >= jb["최근 판매일"]:
+                                jb["최근 판매일"] = sd
+                                jb["최근 판매가"] = sp
                             jb["누적 순수익"] += float(t.get("net_profit", 0))
 
                     jokbo_rows = []
@@ -1589,15 +1745,18 @@ with tab_gersang:
                         adj_avg_buy = avg_buy * gs_mult
                         adj_be_price = math.ceil(adj_avg_buy / 0.98)
                         avg_sell_str = f"{int(jb['판매합계']/jb['판매수량']):,}만" if jb["판매수량"] > 0 else "판매전"
+                        sell_range_str = f"{int(jb['최고 판매가']):,}만 / {int(jb['최저 판매가']):,}만" if jb["판매수량"] > 0 else "-"
+                        last_sell_str = f"{int(jb['최근 판매가']):,}만" if jb["판매수량"] > 0 else "-"
                         jokbo_rows.append({
                             "아이템명": nm,
-                            "누적매입": f"{jb['총 매입수량']}개",
+                            "누적거래": f"매입{jb['총 매입수량']}/판매{jb['판매수량']}",
                             "원본 평단가": f"{int(avg_buy):,}만",
                             f"보정 평단가({gs_shift:+.0f}%)": f"{int(adj_avg_buy):,}만 ({fmt_man(adj_avg_buy)})",
-                            "최고비싸게산값": f"{int(jb['최고 매입가']):,}만",
-                            "최저매입가": f"{int(jb['최저 매입가']):,}만",
+                            "최고/최저매입": f"{int(jb['최고 매입가']):,}만 / {int(jb['최저 매입가']):,}만",
                             "보정 2%본전가": f"{adj_be_price:,}만",
                             "평균판매가": avg_sell_str,
+                            "최고/최저판매": sell_range_str,
+                            "최근판매가": last_sell_str,
                             "누적순수익": fmt_man(jb["누적 순수익"]),
                         })
 
@@ -1615,7 +1774,8 @@ with tab_gersang:
                             "아이템명": t["item_name"], "수량": int(t.get("qty", 1)),
                             "산가격(만)": float(t["buy_price"]), "판가격(만)": float(t.get("sell_price", 0.0)),
                             "순수익": fmt_man(t.get("net_profit", 0)) if t.get("status") == "판매완료" else "-",
-                            "매입일시": t.get("buy_date", ""), "보유중복구": False, "삭제": False
+                            "매입일시": t.get("buy_date", ""), "판매일시": t.get("sell_date", ""),
+                            "보유중복구": False, "삭제": False
                         })
                     if hist_rows:
                         edited_hist = st.data_editor(
@@ -1629,6 +1789,7 @@ with tab_gersang:
                                 "판가격(만)": st.column_config.NumberColumn("✏️판 가격(만)", width="small", min_value=0.0, step=100.0, format="%d만"),
                                 "순수익": st.column_config.TextColumn("순수익(2%제외)", width="small", disabled=True),
                                 "매입일시": st.column_config.TextColumn("매입일시", width="small", disabled=True),
+                                "판매일시": st.column_config.TextColumn("판매일시", width="small", disabled=True),
                                 "보유중복구": st.column_config.CheckboxColumn("↩️보유중복구", width="small"),
                                 "삭제": st.column_config.CheckboxColumn("🗑️삭제", width="small")
                             },

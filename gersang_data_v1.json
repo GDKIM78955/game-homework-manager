@@ -1,5 +1,5 @@
 {
-  "last_daily_date": "2026-12-03",
+  "last_daily_date": "2026-12-04",
   "daily_tasks": {
     "quest": false,
     "factory": false,
@@ -119,10 +119,10 @@
       "buy_price": 585.0,
       "qty": 1,
       "buy_date": "2026-11-17 18:28",
-      "status": "보유중",
-      "sell_price": 0.0,
-      "sell_date": "",
-      "net_profit": 0.0
+      "status": "판매완료",
+      "sell_price": 848.0,
+      "sell_date": "2026-12-04 13:09",
+      "net_profit": 246.0
     },
     {
       "id": 10,
@@ -130,10 +130,10 @@
       "buy_price": 560.0,
       "qty": 1,
       "buy_date": "2026-11-24 11:40",
-      "status": "보유중",
-      "sell_price": 0.0,
-      "sell_date": "",
-      "net_profit": 0.0
+      "status": "판매완료",
+      "sell_price": 848.0,
+      "sell_date": "2026-12-04 13:09",
+      "net_profit": 271.0
     },
     {
       "id": 11,
@@ -141,10 +141,10 @@
       "buy_price": 592.0,
       "qty": 25,
       "buy_date": "2026-11-25 02:25",
-      "status": "보유중",
-      "sell_price": 0.0,
-      "sell_date": "",
-      "net_profit": 0.0
+      "status": "판매완료",
+      "sell_price": 848.0,
+      "sell_date": "2026-12-04 13:09",
+      "net_profit": 5976.0
     },
     {
       "id": 12,
@@ -152,10 +152,10 @@
       "buy_price": 600.0,
       "qty": 10,
       "buy_date": "2026-12-03 12:06",
-      "status": "보유중",
-      "sell_price": 0.0,
-      "sell_date": "",
-      "net_profit": 0.0
+      "status": "판매완료",
+      "sell_price": 848.0,
+      "sell_date": "2026-12-04 13:09",
+      "net_profit": 2310.4
     }
   ],
   "jokbo_shift_pct": 0.0

@@ -178,6 +178,17 @@
       "sell_price": 0.0,
       "sell_date": "",
       "net_profit": 0.0
+    },
+    {
+      "id": 15,
+      "item_name": "단풍석",
+      "buy_price": 30.0,
+      "qty": 1451,
+      "buy_date": "2026-12-06 13:15",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
     }
   ],
   "jokbo_shift_pct": 0.0

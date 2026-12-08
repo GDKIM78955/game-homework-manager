@@ -211,6 +211,17 @@
       "sell_price": 0.0,
       "sell_date": "",
       "net_profit": 0.0
+    },
+    {
+      "id": 18,
+      "item_name": "결빙석",
+      "buy_price": 32.0,
+      "qty": 2254,
+      "buy_date": "2026-12-08 14:33",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
     }
   ],
   "jokbo_shift_pct": 0.0

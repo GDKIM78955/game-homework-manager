@@ -1,5 +1,5 @@
 {
-  "last_daily_date": "2026-12-08",
+  "last_daily_date": "2026-12-09",
   "daily_tasks": {
     "quest": false,
     "factory": false,
@@ -218,6 +218,17 @@
       "buy_price": 32.0,
       "qty": 2254,
       "buy_date": "2026-12-08 14:33",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
+    },
+    {
+      "id": 19,
+      "item_name": "결빙석",
+      "buy_price": 30.0,
+      "qty": 779,
+      "buy_date": "2026-12-09 22:37",
       "status": "보유중",
       "sell_price": 0.0,
       "sell_date": "",

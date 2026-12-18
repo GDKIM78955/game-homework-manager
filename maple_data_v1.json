@@ -1,6 +1,6 @@
 {
-  "last_weekly_reset": "2026-12-03T12:06:13.348323+09:00",
-  "last_daily_date": "2026-12-03",
+  "last_weekly_reset": "2026-12-18T14:44:13.717156+09:00",
+  "last_daily_date": "2026-12-18",
   "fee_rate": 0.05,
   "accounts": [
     {
@@ -168,12 +168,18 @@
       "날짜": "2026-11-26 23:18",
       "시세(1억당메포)": 2197.0,
       "메모": ""
+    },
+    {
+      "id": 8,
+      "날짜": "2026-12-18 14:46",
+      "시세(1억당메포)": 2380.0,
+      "메모": ""
     }
   ],
   "meso_market_cfg": {
     "shift_pct": 0.0,
     "band_threshold": 5.0,
-    "current_watch_rate": 2197.0
+    "current_watch_rate": 2380.0
   },
   "jokbo_shift_pct": 0.0
 }

@@ -244,6 +244,28 @@
       "sell_price": 0.0,
       "sell_date": "",
       "net_profit": 0.0
+    },
+    {
+      "id": 21,
+      "item_name": "악몽의결정체 파",
+      "buy_price": 30.0,
+      "qty": 243,
+      "buy_date": "2026-12-20 14:35",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
+    },
+    {
+      "id": 22,
+      "item_name": "악몽의결정체 노",
+      "buy_price": 30.0,
+      "qty": 1141,
+      "buy_date": "2026-12-20 14:36",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
     }
   ],
   "jokbo_shift_pct": 0.0

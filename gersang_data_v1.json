@@ -1,5 +1,5 @@
 {
-  "last_daily_date": "2026-12-09",
+  "last_daily_date": "2026-12-20",
   "daily_tasks": {
     "quest": false,
     "factory": false,
@@ -229,6 +229,17 @@
       "buy_price": 30.0,
       "qty": 779,
       "buy_date": "2026-12-09 22:37",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
+    },
+    {
+      "id": 20,
+      "item_name": "뇌전의 기운이 서린뿔",
+      "buy_price": 650.0,
+      "qty": 106,
+      "buy_date": "2026-12-20 14:33",
       "status": "보유중",
       "sell_price": 0.0,
       "sell_date": "",

@@ -1,5 +1,5 @@
 {
-  "last_daily_date": "2026-12-21",
+  "last_daily_date": "2026-12-24",
   "daily_tasks": {
     "quest": false,
     "factory": false,
@@ -328,6 +328,17 @@
       "buy_price": 600.0,
       "qty": 611,
       "buy_date": "2026-12-21 11:31",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
+    },
+    {
+      "id": 29,
+      "item_name": "물의결정체",
+      "buy_price": 42.0,
+      "qty": 60,
+      "buy_date": "2026-12-24 18:07",
       "status": "보유중",
       "sell_price": 0.0,
       "sell_date": "",

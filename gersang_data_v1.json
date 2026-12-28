@@ -1,5 +1,5 @@
 {
-  "last_daily_date": "2026-12-27",
+  "last_daily_date": "2026-12-28",
   "daily_tasks": {
     "quest": false,
     "factory": false,
@@ -240,10 +240,10 @@
       "buy_price": 650.0,
       "qty": 106,
       "buy_date": "2026-12-20 14:33",
-      "status": "보유중",
-      "sell_price": 0.0,
-      "sell_date": "",
-      "net_profit": 0.0
+      "status": "판매완료",
+      "sell_price": 915.0,
+      "sell_date": "2026-12-28 21:18",
+      "net_profit": 26150.2
     },
     {
       "id": 21,
@@ -326,7 +326,7 @@
       "id": 28,
       "item_name": "뇌전의 기운이 서린뿔",
       "buy_price": 600.0,
-      "qty": 611,
+      "qty": 521,
       "buy_date": "2026-12-21 11:31",
       "status": "보유중",
       "sell_price": 0.0,
@@ -365,6 +365,17 @@
       "sell_price": 0.0,
       "sell_date": "",
       "net_profit": 0.0
+    },
+    {
+      "id": 32,
+      "item_name": "뇌전의 기운이 서린뿔",
+      "buy_price": 600.0,
+      "qty": 90,
+      "buy_date": "2026-12-21 11:31",
+      "status": "판매완료",
+      "sell_price": 915.0,
+      "sell_date": "2026-12-28 21:18",
+      "net_profit": 26703.0
     }
   ],
   "jokbo_shift_pct": 0.0

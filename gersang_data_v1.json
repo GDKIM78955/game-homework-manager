@@ -387,6 +387,17 @@
       "sell_price": 0.0,
       "sell_date": "",
       "net_profit": 0.0
+    },
+    {
+      "id": 34,
+      "item_name": "바람의결정체",
+      "buy_price": 41.0,
+      "qty": 136,
+      "buy_date": "2026-12-28 21:24",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
     }
   ],
   "jokbo_shift_pct": 0.0

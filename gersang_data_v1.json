@@ -376,6 +376,17 @@
       "sell_price": 915.0,
       "sell_date": "2026-12-28 21:18",
       "net_profit": 26703.0
+    },
+    {
+      "id": 33,
+      "item_name": "물의결정체",
+      "buy_price": 40.0,
+      "qty": 159,
+      "buy_date": "2026-12-28 21:22",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
     }
   ],
   "jokbo_shift_pct": 0.0

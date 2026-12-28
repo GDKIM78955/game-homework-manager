@@ -1,3 +1,4 @@
+# [파트 1 시작]
 import streamlit as st
 import streamlit.components.v1 as components
 import pandas as pd
@@ -7,27 +8,12 @@ from datetime import datetime, timedelta
 import pytz
 from github import Github
 
-st.set_page_config(page_title="통합 게임 숙제 & 수익 매니저 Pro", page_icon="🎮", layout="wide")
+st.set_page_config(page_title="거상 & 메이플 통합 수익 매니저 Pro", page_icon="🎮", layout="wide")
 
 KST = pytz.timezone('Asia/Seoul')
-LOA_FILE = "loa_data_v3.json"
 GERSANG_FILE = "gersang_data_v1.json"
 MAPLE_FILE = "maple_data_v1.json"
 COMMON_FILE = "common_krw_v1.json"
-
-DEFAULT_SERVERS = [
-    ("1번계정", "아브 3"), ("1번계정", "카마인 5"),
-    ("2번계정", "x 아브 3"), ("2번계정", "루페온 3"),
-    ("3번계정", "아브 8"), ("3번계정", "루페온"),
-    ("4번계정", "아브 12"),
-    ("5번계정", "아브"), ("5번계정", "카제"), ("5번계정", "니나브 3"), ("5번계정", "실리안"), ("5번계정", "카단"), ("5번계정", "루페온 9"), ("5번계정", "아만 -스"),
-    ("6번계정", "x 아브"), ("6번계정", "아만 1"), ("6번계정", "루페온"),
-    ("7번계정", "x 아브 9"), ("7번계정", "실리안"), ("7번계정", "루페온 4"), ("7번계정", "카제"),
-    ("8번계정", "x 아브 7"), ("8번계정", "실리안"), ("8번계정", "루페온 5"), ("8번계정", "카마인")
-]
-
-RAID_OPTIONS = ["➖", "1/3", "2/3", "✅3/3", "🔧계승중", "✅계승완료"]
-TRUST_OPTIONS = ["🟡작업중", "🟢안전", "🔴부족"]
 
 def fmt_man(val, unit="전"):
     try:
@@ -49,6 +35,13 @@ def fmt_man(val, unit="전"):
         if man.is_integer():
             return f"{sign}{int(man):,}만 {unit}"
         return f"{sign}{man:,.1f}만 {unit}"
+
+def get_last_weekly_reset(now, reset_weekday=3, reset_hour=0):
+    days_since = (now.weekday() - reset_weekday) % 7
+    candidate = (now - timedelta(days=days_since)).replace(hour=reset_hour, minute=0, second=0, microsecond=0)
+    if candidate > now:
+        candidate -= timedelta(days=7)
+    return candidate
 
 def render_game_timer(game_key, game_name, default_min=60):
     end_key = f"timer_end_{game_key}"
@@ -106,7 +99,7 @@ def render_game_timer(game_key, game_name, default_min=60):
                         el.style.background = "#991B1B";
                         el.style.color = "#FFFFFF";
                         el.style.borderColor = "#F87171";
-                        el.innerHTML = "🔔 목표 시간 종료! 미련 없이 다음 게임으로 넘어가세요!";
+                        el.innerHTML = "🔔 목표 시간 종료! 미련 없이 다음 일정으로 넘어가세요!";
                         if (!beeped) {{ playAlarm(); beeped = true; }}
                     }} else {{
                         const h = Math.floor(diff / 3600000);
@@ -146,13 +139,10 @@ def save_json_github(filename, data, commit_msg):
 
 
 # ==============================================================================
-# 💵 0. 3개 게임 현금(원화) 시세 및 월간 쌀먹 통합 데이터
+# 💵 0. 거상 · 메이플 현금(원화) 시세 및 월간 수익 통합 데이터
 # ==============================================================================
 def create_initial_common():
     return {
-        "loa_krw_per_10k_gold": 3500.0,
-        "loa_hourly_gold": 15000.0,
-        "loa_monthly_gold_sold": 0.0,
         "gs_krw_per_1eok": 1800.0,
         "mp_krw_per_1eok": 2200.0
     }
@@ -182,191 +172,7 @@ def load_common_data():
 
 
 # ==============================================================================
-# ⚓ 1. 로스트아크 데이터 및 로직 (7~11레벨 보석 개수 필드 포함)
-# ==============================================================================
-def get_loa_day(dt):
-    if dt.tzinfo is None:
-        dt = KST.localize(dt)
-    return (dt - timedelta(hours=6)).date()
-
-def get_last_weekly_reset(now, reset_weekday=3, reset_hour=6):
-    days_since = (now.weekday() - reset_weekday) % 7
-    candidate = (now - timedelta(days=days_since)).replace(hour=reset_hour, minute=0, second=0, microsecond=0)
-    if candidate > now:
-        candidate -= timedelta(days=7)
-    return candidate
-
-def format_cd_display(pts, run_str, now):
-    if pts < 0:
-        return "➖(제외)"
-    bars = pts // 20
-    half = ".5" if (pts % 20 >= 10) else ""
-    ran_today = False
-    short_date = ""
-    if run_str:
-        try:
-            rt = datetime.fromisoformat(run_str)
-            if rt.tzinfo is None:
-                rt = KST.localize(rt)
-            short_date = rt.strftime("%m/%d")
-            if get_loa_day(rt) == get_loa_day(now):
-                ran_today = True
-        except Exception:
-            pass
-    if ran_today:
-        return f"✅{bars}{half}칸 ({short_date}완료)"
-    if bars >= 5:
-        return "🔥5칸(풀)" if not short_date else f"🔥5칸 ({short_date})"
-    if bars >= 3:
-        return f"🟡{bars}{half}칸" + (f" ({short_date})" if short_date else "")
-    return f"⚪{bars}{half}칸" + (f" ({short_date})" if short_date else "")
-
-def create_initial_loa(now_str):
-    now = datetime.fromisoformat(now_str)
-    rows = []
-    for idx, (acc, srv) in enumerate(DEFAULT_SERVERS):
-        row = {
-            "id": idx, "계정명": acc, "서버": srv, "신뢰도": "🟡작업중",
-            "생활완료": False, "생활기록시간": "", "생기수치": 10500, "생기상태": "🔥 10,500 (수확 가능)",
-            "보석배": False, "보석배시간": "", "낙원": False, "이벤": False, "싱글": False,
-            "카던큐브": "",
-            "보석7": 0, "보석8": 0, "보석9": 0, "보석10": 0, "보석11": 0,
-            "보석메모": "",
-        }
-        for c in range(1, 7):
-            row[f"LV{c}"] = ""
-            row[f"CD{c}_pts"] = 100
-            row[f"CD{c}_upd"] = now_str
-            row[f"CD{c}_run"] = ""
-            row[f"CD{c}"] = format_cd_display(100, "", now)
-            row[f"C{c}"] = "➖"
-        rows.append(row)
-    return {"last_reset_check": now_str, "reset_day": "목요일 06:00", "rows": rows}
-
-def ensure_loa_schema(data):
-    now = datetime.now(KST)
-    now_str = now.isoformat()
-    if not isinstance(data, dict) or "rows" not in data:
-        return create_initial_loa(now_str)
-    data.setdefault("last_reset_check", now_str)
-    data.setdefault("reset_day", "목요일 06:00")
-    for idx, row in enumerate(data.get("rows", [])):
-        row.setdefault("id", idx)
-        row.setdefault("계정명", f"{idx+1}번")
-        row.setdefault("서버", "서버")
-        row.setdefault("신뢰도", "🟡작업중")
-        row.setdefault("생활완료", False)
-        row.setdefault("생활기록시간", "")
-        row.setdefault("생기수치", 10500)
-        row.setdefault("생기상태", "🔥 10,500 (수확 가능)")
-        row.setdefault("보석배", False)
-        row.setdefault("보석배시간", "")
-        row.setdefault("낙원", False)
-        row.setdefault("이벤", False)
-        row.setdefault("싱글", False)
-        row.setdefault("카던큐브", "")
-        for lv in range(7, 12):
-            row.setdefault(f"보석{lv}", 0)
-        row.setdefault("보석메모", "")
-        for c in range(1, 7):
-            row.setdefault(f"LV{c}", "")
-            row.setdefault(f"CD{c}_pts", 100)
-            row.setdefault(f"CD{c}_upd", now_str)
-            row.setdefault(f"CD{c}_run", "")
-            row.setdefault(f"CD{c}", format_cd_display(row[f"CD{c}_pts"], row[f"CD{c}_run"], now))
-            row.setdefault(f"C{c}", "➖")
-    return data
-
-def load_loa_data():
-    now = datetime.now(KST)
-    if "GITHUB_TOKEN" in st.secrets and "REPO_NAME" in st.secrets:
-        try:
-            g = Github(st.secrets["GITHUB_TOKEN"])
-            repo = g.get_repo(st.secrets["REPO_NAME"])
-            contents = repo.get_contents(LOA_FILE)
-            return ensure_loa_schema(json.loads(contents.decoded_content.decode("utf-8")))
-        except Exception:
-            return create_initial_loa(now.isoformat())
-    else:
-        try:
-            with open(LOA_FILE, "r", encoding="utf-8") as f:
-                return ensure_loa_schema(json.load(f))
-        except Exception:
-            return create_initial_loa(now.isoformat())
-
-def process_loa_updates(data):
-    data = ensure_loa_schema(data)
-    now = datetime.now(KST)
-    changed = False
-    reset_weekday = 3 if data.get("reset_day", "목요일 06:00").startswith("목") else 2
-    last_reset = get_last_weekly_reset(now, reset_weekday, 6)
-    last_check = datetime.fromisoformat(data["last_reset_check"])
-    if last_check.tzinfo is None:
-        last_check = KST.localize(last_check)
-
-    if last_check < last_reset:
-        for row in data["rows"]:
-            row["보석배"] = False
-            row["보석배시간"] = ""
-            row["낙원"] = False
-            row["이벤"] = False
-            row["싱글"] = False
-            for c in range(1, 7):
-                if row.get(f"C{c}") in ["1/3", "2/3", "✅3/3"]:
-                    row[f"C{c}"] = "➖"
-        data["last_reset_check"] = now.isoformat()
-        changed = True
-
-    for row in data["rows"]:
-        if row["생활완료"] and row["생활기록시간"]:
-            done_time = datetime.fromisoformat(row["생활기록시간"])
-            if done_time.tzinfo is None:
-                done_time = KST.localize(done_time)
-            elapsed_min = (now - done_time).total_seconds() / 60.0
-            recovered = int((elapsed_min // 10) * 30)
-            if recovered >= 10500:
-                row["생활완료"] = False
-                row["생활기록시간"] = ""
-                row["생기수치"] = 10500
-                changed = True
-                row["생기상태"] = "🔥 10,500 풀충전!"
-            else:
-                row["생기수치"] = recovered
-                rem_min = 3500 - elapsed_min
-                rem_h = int(rem_min // 60)
-                rem_m = int(rem_min % 60)
-                done_str = done_time.strftime("%m/%d %H:%M")
-                row["생기상태"] = f"⏳ {recovered:,} ({done_str} / {rem_h}h {rem_m}m 남음)"
-        else:
-            row["생기수치"] = 10500
-            row["생기상태"] = "🔥 10,500 (수확 가능)"
-
-        for c in range(1, 7):
-            pts = row.get(f"CD{c}_pts", 100)
-            if pts >= 0:
-                upd_str = row.get(f"CD{c}_upd", now.isoformat())
-                try:
-                    upd_dt = datetime.fromisoformat(upd_str)
-                except Exception:
-                    upd_dt = now
-                days_passed = (get_loa_day(now) - get_loa_day(upd_dt)).days
-                if days_passed > 0:
-                    new_pts = min(100, pts + days_passed * 10)
-                    if new_pts != pts:
-                        changed = True
-                    row[f"CD{c}_pts"] = new_pts
-                    row[f"CD{c}_upd"] = now.isoformat()
-            new_disp = format_cd_display(row[f"CD{c}_pts"], row.get(f"CD{c}_run", ""), now)
-            if row.get(f"CD{c}") != new_disp:
-                row[f"CD{c}"] = new_disp
-
-    if changed:
-        save_json_local(LOA_FILE, data)
-    return data
-
-
-# ==============================================================================
-# 💰 2. 거상 데이터 및 로직
+# 💰 1. 거상 데이터 및 로직
 # ==============================================================================
 PROFIT_LINK_OPTS = [
     "합산 안 함 (2클라 자체 자금만)",
@@ -445,9 +251,9 @@ def load_gersang_data():
 
 
 # ==============================================================================
-# 🍁 3. 메이플스토리 2026 넥슨 공식 확률·비용 통합 엔진 (순수 등업 전용 옵션 포함)
+# 🍁 2. 메이플스토리 2026.12 본섭 공식 엔진 (에디 본섭정가 교정 + 2026.03 스타포스 개편 반영)
 # ==============================================================================
-# [A] 넥슨 공식 잠재능력 1회 재설정 비용 정가표 (4구간 통일, 단위: 만 메소)
+# [A] 넥슨 본섭 공식 잠재/에디 1회 재설정 비용 정가표 (4구간, 단위: 만 메소)
 MAPLE_CUBE_COST_TABLE = {
     "윗잠 (잠재능력)": {
         "1~159제 (미카엘라/이벤링/보장/루타비스)": {"레어": 400.0, "에픽": 1600.0, "유니크": 3400.0, "레전드리": 4000.0},
@@ -456,10 +262,10 @@ MAPLE_CUBE_COST_TABLE = {
         "250~300제 (에테르넬/광휘)": {"레어": 500.0, "에픽": 2000.0, "유니크": 4250.0, "레전드리": 5000.0},
     },
     "아랫잠 (에디셔널)": {
-        "1~159제 (미카엘라/이벤링/보장/루타비스)": {"레어": 1950.0, "에픽": 3900.0, "유니크": 6630.0, "레전드리": 7800.0},
-        "160~199제 (여명/앱솔랩스)": {"레어": 2072.0, "에픽": 4144.0, "유니크": 7044.0, "레전드리": 8288.0},
-        "200~249제 (아케인셰이드/칠흑/제네시스)": {"레어": 2200.0, "에픽": 4400.0, "유니크": 7480.0, "레전드리": 8800.0},
-        "250~300제 (에테르넬/광휘)": {"레어": 2450.0, "에픽": 4900.0, "유니크": 8330.0, "레전드리": 9800.0},
+        "1~159제 (미카엘라/이벤링/보장/루타비스)": {"레어": 975.0, "에픽": 2730.0, "유니크": 6630.0, "레전드리": 7800.0},
+        "160~199제 (여명/앱솔랩스)": {"레어": 1037.5, "에픽": 2905.0, "유니크": 7055.0, "레전드리": 8300.0},
+        "200~249제 (아케인셰이드/칠흑/제네시스)": {"레어": 1100.0, "에픽": 3080.0, "유니크": 7480.0, "레전드리": 8800.0},
+        "250~300제 (에테르넬/광휘)": {"레어": 1225.0, "에픽": 3430.0, "유니크": 8330.0, "레전드리": 9800.0},
     }
 }
 
@@ -470,7 +276,7 @@ BRACKET_DEFAULT_LV = {
     "250~300제 (에테르넬/광휘)": 250,
 }
 
-# [B] 넥슨 공식 메소 재설정 등급업 확률(p) + 천장 횟수(pity)
+# [B] 넥슨 본섭 공식 메소 재설정 등급업 확률(p) + 천장 횟수(pity)
 MAPLE_TIERUP_SPEC = {
     "윗잠 (잠재능력)": {
         "레어->에픽": {"p": 0.150000, "pity": 10},
@@ -487,7 +293,7 @@ MAPLE_TIERUP_SPEC = {
 MAPLE_EQUIP_PARTS = ["장신구 (반지/펜던트/귀고리/얼장/눈장)", "방어구 (상의/하의/신발/망토/어깨)", "장갑", "모자", "무보엠 (무기/보조/엠블렘)"]
 ALL_PARTS = ["장신구", "방어구", "장갑", "모자", "무보엠"]
 
-# [C] 부위 필터 지원 윗잠/아랫잠 공식 확률 프리셋 (상단: 순수 등업 전용 항목 추가)
+# [C] 부위 필터 지원 윗잠/아랫잠 공식 확률 프리셋 (순수 등업 전용 포함)
 MAPLE_MAIN_POT_OPTIONS = {
     "⭐ [등업만] 레전드리 등급 달성 (옵션 무관 · 순수 등업비)": {"prob_pct": 0.0, "tier": "레전드리", "parts": ALL_PARTS, "tierup_only": True},
     "⭐ [등업만] 유니크 등급 달성 (옵션 무관 · 순수 등업비)": {"prob_pct": 0.0, "tier": "유니크", "parts": ALL_PARTS, "tierup_only": True},
@@ -555,7 +361,7 @@ MAPLE_FLAME_PRESETS = {
     }
 }
 
-# [D] 2025.03 개편 이후 넥슨 공식 스타포스 이벤트 기준 (성수 하락 삭제 반영)
+# [D] 2026.03 개편 반영 넥슨 공식 스타포스 이벤트 (스타캐치 삭제 · ×1.05 상시 적용)
 STARFORCE_EVENTS = {
     "📅 노이벤트 (평일 기준)": {"cost_mult": 1.00, "boom_mult": 1.00},
     "💰 스타포스 비용 30% 할인": {"cost_mult": 0.70, "boom_mult": 1.00},
@@ -587,7 +393,8 @@ def get_sf_click_base_man(item_lv, star):
         raw = 1000.0 + (L ** 3) * ((s + 1) ** 2.7) / div
     return round(raw, -2) / 10000.0
 
-def calc_starforce_expected(item_lv, start_star, target_star, spare_cost_man, event_key, use_safeguard=False, use_starcatch=True):
+def calc_starforce_expected(item_lv, start_star, target_star, spare_cost_man, event_key, use_safeguard=False):
+    """2026.03 개편 반영: 스타캐치 삭제 & 성공률 ×1.05 상시 적용 / 12성 기본 복구 기준"""
     s_start = max(0, min(21, int(start_star)))
     s_target = max(1, min(22, int(target_star)))
     if s_start >= s_target:
@@ -608,12 +415,10 @@ def calc_starforce_expected(item_lv, start_star, target_star, spare_cost_man, ev
         b_cur = 0.0 if sg_active else (b_base * (b_mult if s <= 21 else 1.0))
         click_man = (base_man * c_mult) + (base_man * 2.0 if sg_active else 0.0)
 
-        if use_starcatch and p_base < 1.0:
-            p_cur = min(1.0, p_base * 1.05)
-            rem_scale = (1.0 - p_cur) / max(1e-9, 1.0 - p_base)
-            b_cur = b_cur * rem_scale
-        else:
-            p_cur = p_base
+        # 2026.03 개편: 스타캐치 삭제 후 성공 확률 ×1.05 상시 적용
+        p_cur = min(1.0, p_base * 1.05)
+        rem_scale = (1.0 - p_cur) / max(1e-9, 1.0 - p_base)
+        b_cur = b_cur * rem_scale
 
         if b_cur <= 0.0 or s < 15:
             F_meso[s] = click_man / p_cur
@@ -842,16 +647,10 @@ def load_maple_data():
 
 
 # ==============================================================================
-# 세션 초기화 및 상단 3개 게임 통합 현금(₩) 정산 & 원클릭 마스터 백업 바
+# 세션 초기화 및 상단 거상·메이플 통합 현금(₩) 정산 & 마스터 백업 바
 # ==============================================================================
 if "common_data" not in st.session_state:
     st.session_state.common_data = load_common_data()
-if "loa_data_v3" not in st.session_state:
-    st.session_state.loa_data_v3 = load_loa_data()
-if "editor_ver" not in st.session_state:
-    st.session_state.editor_ver = 0
-if "dirty" not in st.session_state:
-    st.session_state.dirty = False
 
 if "gersang_data" not in st.session_state:
     st.session_state.gersang_data = load_gersang_data()
@@ -867,29 +666,25 @@ if "mp_dirty" not in st.session_state:
 if "mp_editor_ver" not in st.session_state:
     st.session_state.mp_editor_ver = 0
 
-st.session_state.loa_data_v3 = process_loa_updates(st.session_state.loa_data_v3)
-loa_data = st.session_state.loa_data_v3
 gs_data = ensure_gersang_schema(st.session_state.gersang_data)
 mp_data = ensure_maple_schema(st.session_state.maple_data)
 cm_data = st.session_state.common_data
 
 top_t1, top_t2 = st.columns([3.2, 1.3])
 with top_t1:
-    st.title("🎮 3대 게임 숙제 & 올인원 수익 관리 사령탑 Pro")
+    st.title("🎮 거상 & 메이플 통합 수익 관리 사령탑 Pro")
 with top_t2:
     st.write("")
-    any_dirty = st.session_state.dirty or st.session_state.gs_dirty or st.session_state.mp_dirty
-    master_lbl = "💾 3개 게임 통합 깃허브 백업 (미저장 변경있음*)" if any_dirty else "💾 3개 게임 통합 깃허브 백업 (최신상태)"
+    any_dirty = st.session_state.gs_dirty or st.session_state.mp_dirty
+    master_lbl = "💾 거상·메이플 통합 깃허브 백업 (미저장*)" if any_dirty else "💾 거상·메이플 통합 깃허브 백업 (최신)"
     if st.button(master_lbl, type="primary" if any_dirty else "secondary", use_container_width=True):
-        ok1 = save_json_github(LOA_FILE, loa_data, "Master Backup LOA")
-        ok2 = save_json_github(GERSANG_FILE, gs_data, "Master Backup Gersang")
-        ok3 = save_json_github(MAPLE_FILE, mp_data, "Master Backup Maple")
-        ok4 = save_json_github(COMMON_FILE, cm_data, "Master Backup Common")
-        if ok1 or ok2 or ok3 or ok4:
-            st.session_state.dirty = False
+        ok1 = save_json_github(GERSANG_FILE, gs_data, "Master Backup Gersang")
+        ok2 = save_json_github(MAPLE_FILE, mp_data, "Master Backup Maple")
+        ok3 = save_json_github(COMMON_FILE, cm_data, "Master Backup Common")
+        if ok1 or ok2 or ok3:
             st.session_state.gs_dirty = False
             st.session_state.mp_dirty = False
-            st.toast("✅ 로아·거상·메이플 모든 데이터가 한 번에 깃허브에 영구 백업되었습니다!")
+            st.toast("✅ 거상·메이플 모든 데이터가 한 번에 깃허브에 영구 백업되었습니다!")
             st.rerun()
 
 now_kst_all = datetime.now(KST)
@@ -899,28 +694,18 @@ gs_month_man = sum(float(t.get("net_profit", 0)) for t in gs_data["client1_trade
 mp_month_man = sum(float(t.get("net_profit", 0)) for t in mp_data["maple_trades"] if t.get("status") == "판매완료" and str(t.get("sell_date", "")).startswith(cur_ym_all))
 mp_boss_done_man = sum(float(a["결정석수익"]) for a in mp_data["accounts"] if a["결정석완료"])
 
-with st.expander("💵 [통합 수익 사령탑] 3개 게임 실시간 현금 시급(원/시간) 비교 & 이번 달 총 부수입(₩) 정산판 (클릭해 열기/닫기)", expanded=False):
-    krw_c1, krw_c2, krw_c3, krw_c4 = st.columns(4)
+with st.expander("💵 [통합 수익 사령탑] 거상·메이플 실시간 현금 시급(원/시간) & 이번 달 총 수익(₩) 정산판", expanded=False):
+    krw_c1, krw_c2 = st.columns(2)
     with krw_c1:
-        loa_rate = st.number_input("⚓ 로아 1만 골드당 현금 시세(원)", min_value=100.0, value=float(cm_data["loa_krw_per_10k_gold"]), step=100.0, format="%.0f")
-        loa_hr_g = st.number_input("⚓ 로아 1시간 평균 획득 골드", min_value=0.0, value=float(cm_data["loa_hourly_gold"]), step=1000.0, format="%.0f")
+        gs_rate = st.number_input("💰 거상 1억 전(10,000만)당 현금 시세(원)", min_value=100.0, value=float(cm_data["gs_krw_per_1eok"]), step=50.0, format="%.0f")
     with krw_c2:
-        loa_m_sold = st.number_input(f"⚓ 이번 달({cur_ym_all}) 로아 판매 골드 합계", min_value=0.0, value=float(cm_data["loa_monthly_gold_sold"]), step=10000.0, format="%.0f")
-    with krw_c3:
-        gs_rate = st.number_input("💰 거상 1억 전(10,000만)당 시세(원)", min_value=100.0, value=float(cm_data["gs_krw_per_1eok"]), step=50.0, format="%.0f")
-    with krw_c4:
-        mp_rate = st.number_input("🍁 메이플 1억 메소(10,000만)당 시세(원)", min_value=100.0, value=float(cm_data["mp_krw_per_1eok"]), step=50.0, format="%.0f")
+        mp_rate = st.number_input("🍁 메이플 1억 메소(10,000만)당 현금 시세(원)", min_value=100.0, value=float(cm_data["mp_krw_per_1eok"]), step=50.0, format="%.0f")
 
-    if (loa_rate != cm_data["loa_krw_per_10k_gold"] or loa_hr_g != cm_data["loa_hourly_gold"] or
-        loa_m_sold != cm_data["loa_monthly_gold_sold"] or gs_rate != cm_data["gs_krw_per_1eok"] or mp_rate != cm_data["mp_krw_per_1eok"]):
-        cm_data["loa_krw_per_10k_gold"] = loa_rate
-        cm_data["loa_hourly_gold"] = loa_hr_g
-        cm_data["loa_monthly_gold_sold"] = loa_m_sold
+    if gs_rate != cm_data["gs_krw_per_1eok"] or mp_rate != cm_data["mp_krw_per_1eok"]:
         cm_data["gs_krw_per_1eok"] = gs_rate
         cm_data["mp_krw_per_1eok"] = mp_rate
         save_json_local(COMMON_FILE, cm_data)
 
-    loa_hourly_krw = (loa_hr_g / 10000.0) * loa_rate
     gs_c2_cfg = gs_data["client2_farm"]
     gs_hourly_man = (float(gs_c2_cfg["drop_item_price"]) * float(gs_c2_cfg["drops_per_hour"])) + float(gs_c2_cfg["extra_hourly_man"])
     gs_hourly_krw = (gs_hourly_man / 10000.0) * gs_rate
@@ -930,250 +715,24 @@ with st.expander("💵 [통합 수익 사령탑] 3개 게임 실시간 현금 �
     mp_hunt_hr_man = float(mp_hc["pure_meso_hr"]) + (float(mp_hc["frag_price"]) * float(mp_hc["frags_per_hr"]) * mp_fee_m) + (float(mp_hc["extra_drops_hr"]) * mp_fee_m) - float(mp_hc["consumable_hr"])
     mp_hourly_krw = (mp_hunt_hr_man / 10000.0) * mp_rate
 
-    loa_m_krw = (loa_m_sold / 10000.0) * loa_rate
     gs_m_krw = (gs_month_man / 10000.0) * gs_rate
     mp_m_krw = ((mp_month_man + mp_boss_done_man) / 10000.0) * mp_rate
-    total_month_krw = loa_m_krw + gs_m_krw + mp_m_krw
+    total_month_krw = gs_m_krw + mp_m_krw
 
     st.divider()
-    k_c1, k_c2, k_c3, k_c4 = st.columns(4)
-    k_c1.metric("⚓ 로아 환산 시급 / 월수익", f"시급 {loa_hourly_krw:,.0f}원", f"이번 달: {loa_m_krw:,.0f}원")
-    k_c2.metric("💰 거상 반자사 시급 / 월장사수익", f"시급 {gs_hourly_krw:,.0f}원", f"이번 달 장사: {gs_m_krw:,.0f}원")
-    k_c3.metric("🍁 메이플 재획 시급 / 월수익(장사+주보)", f"시급 {mp_hourly_krw:,.0f}원", f"이번 달: {mp_m_krw:,.0f}원")
-    k_c4.metric(f"👑 {cur_ym_all} 3대 게임 총 현금 가치", f"{total_month_krw:,.0f} 원", "로아+거상+메이플 통합 정산")
+    k_c1, k_c2, k_c3 = st.columns(3)
+    k_c1.metric("💰 거상 반자사 시급 / 월장사수익", f"시급 {gs_hourly_krw:,.0f}원", f"이번 달 장사: {gs_m_krw:,.0f}원")
+    k_c2.metric("🍁 메이플 재획 시급 / 월수익(장사+주보)", f"시급 {mp_hourly_krw:,.0f}원", f"이번 달: {mp_m_krw:,.0f}원")
+    k_c3.metric(f"👑 {cur_ym_all} 거상+메이플 총 현금 가치", f"{total_month_krw:,.0f} 원", "2대 게임 통합 정산")
 
-tab_loa, tab_gersang, tab_maple = st.tabs([
-    "⚓ 로스트아크 (25서버)",
-    "💰 천하제일상 거상 (2클라+장사+시세보정)",
-    "🍁 메이플스토리 (3명의+2026공식견적기+메소마켓)"
+tab_gersang, tab_maple = st.tabs([
+    "💰 천하제일상 거상 (2클라+매입/판매장부+시세족보)",
+    "🍁 메이플스토리 (3명의+2026.12공식견적기+메소마켓)"
 ])
 # [파트 1 끝]
 # [파트 2 시작]
 # ==============================================================================
-# 탭 1: ⚓ 로스트아크 화면 (7~11레벨 보석 개수 관리 + 25서버 총합계 바 포함)
-# ==============================================================================
-with tab_loa:
-    render_game_timer("loa", "로스트아크", default_min=45)
-
-    col_f1, col_f2, col_f3, col_f4, col_f5 = st.columns([1.6, 1.3, 1.5, 1.1, 1.3])
-    with col_f1:
-        only_todo = st.checkbox("🔥 할 일 남음(생기 풀/보석배)만 보기", value=False)
-    with col_f2:
-        sort_urgent = st.checkbox("⚡ 생기 많은 순 정렬", value=False)
-    with col_f3:
-        reset_opt = st.radio(
-            "주간 리셋 기준",
-            ["목요일 06:00", "수요일 06:00"],
-            index=0 if loa_data.get("reset_day", "목요일 06:00") == "목요일 06:00" else 1,
-            horizontal=True,
-            label_visibility="collapsed"
-        )
-        if reset_opt != loa_data.get("reset_day"):
-            loa_data["reset_day"] = reset_opt
-            save_json_local(LOA_FILE, loa_data)
-            st.session_state.dirty = True
-    with col_f4:
-        if st.button("🔄 시간 새로고침", use_container_width=True):
-            st.session_state.loa_data_v3 = process_loa_updates(loa_data)
-            st.session_state.editor_ver += 1
-            st.rerun()
-    with col_f5:
-        btn_label = "💾 깃허브 백업 저장 (미저장*)" if st.session_state.dirty else "💾 깃허브 백업 저장 (완료)"
-        btn_type = "primary" if st.session_state.dirty else "secondary"
-        if st.button(btn_label, type=btn_type, use_container_width=True, key="save_loa_gh"):
-            if save_json_github(LOA_FILE, loa_data, "Update LOA v3 data"):
-                st.session_state.dirty = False
-                st.toast("✅ 로스트아크 데이터가 깃허브에 영구 저장되었습니다!")
-                st.rerun()
-
-    col_v1, col_v2, col_v3, col_v4, col_v5 = st.columns([1.1, 1.1, 1.1, 1.2, 2.0])
-    with col_v1:
-        show_lv = st.checkbox("📊 캐릭터별 템렙", value=True)
-    with col_v2:
-        show_cd = st.checkbox("🌀 카던 휴게", value=True)
-    with col_v3:
-        show_raid = st.checkbox("⚔️ 레이드/계승", value=True)
-    with col_v4:
-        show_gem = st.checkbox("💎 7~11렙 보석", value=True)
-    with col_v5:
-        group_by_char = st.checkbox("👥 캐릭터별로 묶어서 배열 (1렙-1카-1캐)", value=True)
-
-    GEM_COLS = ["보석7", "보석8", "보석9", "보석10", "보석11"]
-
-    # 전체 25서버 7~11레벨 보석 합계 요약 바
-    if show_gem:
-        gem_totals = {lv: sum(int(r.get(f"보석{lv}", 0) or 0) for r in loa_data["rows"]) for lv in range(7, 12)}
-        gem_summary = "  |  ".join([f"**{lv}렙:** `{gem_totals[lv]:,}개`" for lv in range(7, 12)])
-        st.info(f"💎 **전체 25서버 보유 보석 합계** 👉  {gem_summary}")
-
-    display_cols = [
-        "id", "계정명", "서버", "신뢰도", "생활완료", "생기상태",
-        "보석배", "보석배시간", "낙원", "이벤", "싱글"
-    ]
-    if group_by_char:
-        for c in range(1, 7):
-            if show_lv: display_cols.append(f"LV{c}")
-            if show_cd: display_cols.append(f"CD{c}")
-            if show_raid: display_cols.append(f"C{c}")
-    else:
-        if show_lv: display_cols.extend([f"LV{c}" for c in range(1, 7)])
-        if show_cd: display_cols.extend([f"CD{c}" for c in range(1, 7)])
-        if show_raid: display_cols.extend([f"C{c}" for c in range(1, 7)])
-    display_cols.append("카던큐브")
-    if show_gem:
-        display_cols.extend(GEM_COLS)
-    display_cols.append("보석메모")
-
-    df = pd.DataFrame(loa_data["rows"])
-    for col in display_cols:
-        if col not in df.columns:
-            if col in ["생활완료", "보석배", "낙원", "이벤", "싱글"]:
-                df[col] = False
-            elif col in GEM_COLS:
-                df[col] = 0
-            else:
-                df[col] = ""
-
-    if only_todo:
-        df = df[(~df["생활완료"]) | (~df["보석배"])]
-    if sort_urgent:
-        df = df.sort_values(by=["생활완료", "생기수치", "보석배"], ascending=[True, False, True])
-
-    base_cd_actions = [
-        "⚡오늘돌았음(-1칸)",
-        "🔄5칸(풀)로 설정/복구",
-        "🔄4칸으로 설정",
-        "🔄3칸으로 설정",
-        "🔄2칸으로 설정",
-        "🔄1칸으로 설정",
-        "🔄0칸으로 설정",
-        "➖(제외)"
-    ]
-    all_cd_vals = set(base_cd_actions)
-    for c in range(1, 7):
-        if f"CD{c}" in df.columns:
-            all_cd_vals.update(df[f"CD{c}"].dropna().unique().tolist())
-    cd_options = base_cd_actions + [x for x in sorted(all_cd_vals) if x not in base_cd_actions]
-
-    column_config = {
-        "id": None,
-        "계정명": st.column_config.TextColumn("계정명", width="small"),
-        "서버": st.column_config.TextColumn("서버", width="small"),
-        "신뢰도": st.column_config.SelectboxColumn("🛡️신뢰도", options=TRUST_OPTIONS, width="small"),
-        "생활완료": st.column_config.CheckboxColumn("🌿생활", width="small"),
-        "생기상태": st.column_config.TextColumn("생기 현황 (10,500)", width="medium", disabled=True),
-        "보석배": st.column_config.CheckboxColumn("🚢보석배", width="small"),
-        "보석배시간": st.column_config.TextColumn("수령일시", width="small", disabled=True),
-        "낙원": st.column_config.CheckboxColumn("🏝️낙원", width="small"),
-        "이벤": st.column_config.CheckboxColumn("🎁이벤", width="small"),
-        "싱글": st.column_config.CheckboxColumn("🪙싱글", width="small"),
-        "카던큐브": st.column_config.TextColumn("🎫큐브티켓", width="small"),
-        "보석7": st.column_config.NumberColumn("💎7렙", min_value=0, step=1, format="%d개", width="small"),
-        "보석8": st.column_config.NumberColumn("💎8렙", min_value=0, step=1, format="%d개", width="small"),
-        "보석9": st.column_config.NumberColumn("💎9렙", min_value=0, step=1, format="%d개", width="small"),
-        "보석10": st.column_config.NumberColumn("💎10렙", min_value=0, step=1, format="%d개", width="small"),
-        "보석11": st.column_config.NumberColumn("💎11렙", min_value=0, step=1, format="%d개", width="small"),
-        "보석메모": st.column_config.TextColumn("💎보석/수익 메모", width="medium"),
-    }
-    for c in range(1, 7):
-        column_config[f"LV{c}"] = st.column_config.TextColumn(f"📊{c}렙", width="small")
-        column_config[f"CD{c}"] = st.column_config.SelectboxColumn(f"🌀{c}카", options=cd_options, width="small")
-        column_config[f"C{c}"] = st.column_config.SelectboxColumn(f"⚔️{c}캐", options=RAID_OPTIONS, width="small")
-
-    editor_key = f"loa_editor_v5_{st.session_state.editor_ver}"
-    edited_df = st.data_editor(
-        df[display_cols],
-        column_config=column_config,
-        use_container_width=True,
-        hide_index=True,
-        height=880,
-        key=editor_key
-    )
-
-    now = datetime.now(KST)
-    changed = False
-    need_table_refresh = False
-    orig_map = {r["id"]: r for r in loa_data["rows"]}
-
-    for _, edit_row in edited_df.iterrows():
-        rid = int(edit_row["id"])
-        orig = orig_map[rid]
-        text_cols = ["계정명", "서버", "신뢰도", "카던큐브", "보석메모"] + [f"LV{c}" for c in range(1, 7)] + [f"C{c}" for c in range(1, 7)]
-        for col in text_cols:
-            if col in edit_row:
-                val = "" if pd.isna(edit_row[col]) else str(edit_row[col])
-                if orig.get(col, "") != val:
-                    orig[col] = val
-                    changed = True
-
-        for gcol in GEM_COLS:
-            if gcol in edit_row:
-                gval = 0 if pd.isna(edit_row[gcol]) else max(0, int(edit_row[gcol]))
-                if int(orig.get(gcol, 0) or 0) != gval:
-                    orig[gcol] = gval
-                    changed = True
-                    need_table_refresh = True
-
-        for c in range(1, 7):
-            col_cd = f"CD{c}"
-            if col_cd in edit_row:
-                new_val = "" if pd.isna(edit_row[col_cd]) else str(edit_row[col_cd])
-                old_val = orig.get(col_cd, "")
-                if new_val != old_val:
-                    if new_val == "⚡오늘돌았음(-1칸)":
-                        cur_pts = orig.get(f"CD{c}_pts", 100)
-                        if cur_pts < 0: cur_pts = 100
-                        orig[f"CD{c}_pts"] = max(0, cur_pts - 20)
-                        orig[f"CD{c}_run"] = now.isoformat()
-                        orig[f"CD{c}_upd"] = (now + timedelta(days=1)).isoformat()
-                        orig[col_cd] = format_cd_display(orig[f"CD{c}_pts"], orig[f"CD{c}_run"], now)
-                        changed = True
-                        need_table_refresh = True
-                    elif new_val == "➖(제외)":
-                        orig[f"CD{c}_pts"] = -1
-                        orig[f"CD{c}_run"] = ""
-                        orig[f"CD{c}_upd"] = now.isoformat()
-                        orig[col_cd] = "➖(제외)"
-                        changed = True
-                    elif new_val.startswith("🔄"):
-                        for b in range(6):
-                            if f"{b}칸" in new_val:
-                                orig[f"CD{c}_pts"] = b * 20
-                                orig[f"CD{c}_run"] = ""
-                                orig[f"CD{c}_upd"] = now.isoformat()
-                                break
-                        orig[col_cd] = format_cd_display(orig[f"CD{c}_pts"], orig[f"CD{c}_run"], now)
-                        changed = True
-                        need_table_refresh = True
-
-        if orig["생활완료"] != bool(edit_row["생활완료"]):
-            orig["생활완료"] = bool(edit_row["생활완료"])
-            orig["생활기록시간"] = now.isoformat() if orig["생활완료"] else ""
-            changed = True
-            need_table_refresh = True
-
-        if orig["보석배"] != bool(edit_row["보석배"]):
-            orig["보석배"] = bool(edit_row["보석배"])
-            orig["보석배시간"] = now.strftime("%m/%d %H:%M") if orig["보석배"] else ""
-            changed = True
-            need_table_refresh = True
-
-        for k in ["낙원", "이벤", "싱글"]:
-            if orig[k] != bool(edit_row[k]):
-                orig[k] = bool(edit_row[k])
-                changed = True
-
-    if changed:
-        st.session_state.loa_data_v3 = process_loa_updates(loa_data)
-        save_json_local(LOA_FILE, st.session_state.loa_data_v3)
-        st.session_state.dirty = True
-        if need_table_refresh:
-            st.session_state.editor_ver += 1
-            st.rerun()
-
-
-# ==============================================================================
-# 탭 2: 💰 천하제일상 거상 화면 (2클라 반자사 + 1클라 매입/판매 장부 + 시세족보)
+# 탭 1: 💰 천하제일상 거상 화면 (2클라 반자사 + 1클라 매입/판매 FIFO 장부 + 시세족보)
 # ==============================================================================
 with tab_gersang:
     render_game_timer("gersang", "천하제일상 거상", default_min=60)
@@ -1391,7 +950,7 @@ with tab_gersang:
 
             st.divider()
 
-            # ── 1. 매입 등록 / 판매 등록 전용 폼 (판매 시 기존 보유 매물 FIFO 자동 차감 + 과거 내역 영구 보존) ──
+            # ── 1. 매입 등록 / 판매 등록 전용 폼 (판매 시 기존 보유 매물 FIFO 자동 차감 + 과거 내역 보존) ──
             gs_tab_buy, gs_tab_sell = st.tabs(["📥 1-A. 매입(구매) 장부 등록", "📤 1-B. 판매 장부 등록 (보유 매물 자동 차감)"])
 
             with gs_tab_buy:
@@ -1436,7 +995,6 @@ with tab_gersang:
                         st.caption(f"💡 **[{in_item.strip()}] 내 과거 족보:** 평균 매입가 **{fmt_man(avg_b)}** (최고 {fmt_man(max_b)} / 최저 {fmt_man(min_b)}){sell_hint}")
 
             with gs_tab_sell:
-                # 보유 중인 아이템별 요약 집계
                 held_by_name = {}
                 for t in holding_list:
                     nm = t["item_name"]
@@ -1491,7 +1049,6 @@ with tab_gersang:
                     h_avg_buy = h_info["cost_sum"] / h_qty_max
                     h_be_price = math.ceil(h_avg_buy / 0.98)
 
-                    # 과거 판매 이력 참고 표시
                     past_sells = [t for t in sold_list if t.get("item_name") == sel_sell_item]
                     past_sell_txt = ""
                     if past_sells:
@@ -1518,7 +1075,6 @@ with tab_gersang:
                         st.write("")
                         do_fifo_sell = st.button("💰 판매 등록 & 보유 자동 차감", type="primary", use_container_width=True, key="gs_btn_fifo_sell")
 
-                    # 선입선출(FIFO) 예상 손익 미리 계산
                     sim_rem = int(sell_qty_in)
                     sim_cost = 0.0
                     for b in sorted(h_info["batches"], key=lambda x: x.get("id", 0)):
@@ -1834,7 +1390,7 @@ with tab_gersang:
 # [파트 2 끝]
 # [파트 3 시작]
 # ==============================================================================
-# 탭 3: 🍁 메이플스토리 화면 (2026 넥슨 공식 엔진 + 순수 등업 전용 + 단품/반제품 견적기)
+# 탭 2: 🍁 메이플스토리 화면 (2026.12 본섭 정가 교정 + 스타캐치 상시 ×1.05 + 등업만/단품/풀세팅)
 # ==============================================================================
 with tab_maple:
     render_game_timer("maple", "메이플스토리", default_min=30)
@@ -1906,8 +1462,8 @@ with tab_maple:
 
     mp_sub1, mp_sub2, mp_sub3, mp_sub4, mp_sub5 = st.tabs([
         "🏆 1. 사냥 vs 장사 시급 판독기 & 🧪 비약 원가",
-        "🛠️ 2. 2026 공식 견적기 (등업만/단품/풀세팅)",
-        "💱 3. 메소마켓 (시세 일지 & % 보정 & AI 추천)",
+        "🛠️ 2. 2026.12 공식 견적기 (등업만/단품/풀세팅)",
+        "💱 3. 메소마켓 (1%수수료·평단가·타섭10%관세)",
         "📖 4. 메이플 장사 가계부 & 시세 족보",
         "📘 5. 직작 & 장사 백과사전 (추옵/옵션/작 자동판독기)"
     ])
@@ -1949,7 +1505,7 @@ with tab_maple:
 
             with st.container(border=True):
                 st.subheader("🧪 연금술 비약(경축비/재획비) 재료 & 레시피 원가 계산기")
-                st.caption("인게임 경매장의 재료 시세와 비싼 제작 레시피 가격을 입력하면 1회 제작당 정확한 총원가를 계산해 오른쪽 시급 표에 바로 넣어줍니다!")
+                st.caption("인게임 경매장의 재료 시세와 제작 레시피 가격을 입력하면 1회 제작당 총원가를 계산해 오른쪽 시급 표에 바로 넣어줍니다!")
                 alc = mp_data["alchemy_cfg"]
 
                 ac1, ac2 = st.columns(2)
@@ -2059,12 +1615,12 @@ with tab_maple:
                     )
 
     # --------------------------------------------------------------------------
-    # 🛠️ [서브탭 2] 2026 넥슨 공식 단품·반제품·순수 등업·올인원 종합 견적 & 매물 판독기
+    # 🛠️ [서브탭 2] 2026.12 넥슨 본섭 공식 견적기 (에디 본섭정가 · 스타캐치 상시 ×1.05 · 등업만/단품/풀세팅)
     # --------------------------------------------------------------------------
     with mp_sub2:
-        st.markdown("#### 🛠️ 2026 넥슨 공식 단품·반제품·순수 등업·풀세팅 견적기 (`잠재 4구간 · 에디 공식확률 · 2025개편 스타포스`)")
+        st.markdown("#### 🛠️ 2026.12 본섭 공식 견적기 (`에디 본섭 정가 교정 · 2026.03 스타포스 ×1.05 상시 · 등업만/단품/풀세팅`)")
         st.caption(
-            "**[⚡ 단품 초고속 조회]**로 원하는 파트 1개만 켜고, 윗잠·아랫잠 옵션 맨 위의 **`⭐ [등업만]`**을 고르면 옵션 비용 없이 순수 등업 기댓값과 천장 비용만 즉시 계산됩니다!"
+            "**[⚡ 단품 초고속 조회]**로 원하는 파트 1개만 켜고, 윗잠·아랫잠 맨 위의 **`⭐ [등업만]`**을 고르면 옵션 비용 없이 순수 등업 기댓값과 천장 비용만 즉시 계산됩니다!"
         )
 
         AUTO_TRACE_SPEC = {
@@ -2075,6 +1631,7 @@ with tab_maple:
         }
 
         lv_list = list(MAPLE_CUBE_COST_TABLE["윗잠 (잠재능력)"].keys())
+        ev_shining = "✨ 샤이닝 스타포스 (비용 30% 할인 + 21성 이하 파괴 30% 감소)"
 
         preset_keys = {
             "est_name": "데이브레이크 펜던트 / 반제품·완제품 감정",
@@ -2092,9 +1649,8 @@ with tab_maple:
             "est_use_sf": False,
             "est_sf_start": 0,
             "est_sf_target": 18,
-            "est_sf_ev": "✨ 샤이닝 스타포스 (비용 30% 할인 + 21성 이하 파괴 30% 감소)",
+            "est_sf_ev": ev_shining,
             "est_sf_sg": False,
-            "est_sf_sc": True,
             "est_use_main": True,
             "est_use_adi": False,
             "est_main_start": "에픽",
@@ -2112,7 +1668,7 @@ with tab_maple:
         if st.session_state.est_part not in MAPLE_EQUIP_PARTS:
             st.session_state.est_part = MAPLE_EQUIP_PARTS[0]
         if st.session_state.est_sf_ev not in STARFORCE_EVENTS:
-            st.session_state.est_sf_ev = list(STARFORCE_EVENTS.keys())[3]
+            st.session_state.est_sf_ev = ev_shining
 
         # [상단 바 1] 단품/반제품 초고속 모드 전환 버튼
         with st.container(border=True):
@@ -2231,13 +1787,13 @@ with tab_maple:
                 lv_c1, lv_c2 = st.columns([1.3, 1.1])
                 with lv_c1:
                     lv_idx = lv_list.index(st.session_state.est_lv)
-                    lv_bracket = st.selectbox("1. 잠재 레벨 구간 (2026 공식 4구간)", lv_list, index=lv_idx)
+                    lv_bracket = st.selectbox("1. 잠재 레벨 구간 (공식 4구간)", lv_list, index=lv_idx)
                     if lv_bracket != st.session_state.est_lv:
                         st.session_state.est_lv = lv_bracket
                         st.session_state.est_exact_lv = BRACKET_DEFAULT_LV[lv_bracket]
                 with lv_c2:
                     part_idx = MAPLE_EQUIP_PARTS.index(st.session_state.est_part)
-                    equip_part = st.selectbox("2. 장비 부위 (해당 부위 옵션만 표시!)", MAPLE_EQUIP_PARTS, index=part_idx)
+                    equip_part = st.selectbox("2. 장비 부위 (해당 부위 옵션만 표시)", MAPLE_EQUIP_PARTS, index=part_idx)
                     st.session_state.est_part = equip_part
                 part_short = equip_part.split(" ")[0]
 
@@ -2274,9 +1830,9 @@ with tab_maple:
                     )
                     st.session_state.est_val_shift = market_valuation_shift
 
-            # [파트 1] 윗잠(잠재능력) - 순수 등업 전용 옵션 지원!
+            # [파트 1] 윗잠(잠재능력) - 순수 등업 전용 옵션 지원
             with st.container(border=True):
-                use_main_pot = st.checkbox("🎲 [파트 1] 윗잠(잠재능력) 견적 포함하기 (순수 등업만 / 옵션 포함 선택 가능)", value=st.session_state.est_use_main)
+                use_main_pot = st.checkbox("🎲 [파트 1] 윗잠(잠재능력) 견적 포함하기 (순수 등업만 / 옵션 포함)", value=st.session_state.est_use_main)
                 st.session_state.est_use_main = use_main_pot
                 main_norm_cost, main_mira_cost = 0.0, 0.0
                 main_p50_mira, main_p85_mira, main_p95_mira = 0.0, 0.0, 0.0
@@ -2286,7 +1842,7 @@ with tab_maple:
                     m_idx = filtered_m_opts.index(st.session_state.est_main_opt) if st.session_state.est_main_opt in filtered_m_opts else 0
                     mc_top1, mc_top2 = st.columns([1.8, 1.0])
                     with mc_top1:
-                        main_opt_sel = st.selectbox(f"윗잠 목표 선택 (맨 위 '⭐ [등업만]' 선택 시 순수 등업비만 계산!)", filtered_m_opts, index=m_idx)
+                        main_opt_sel = st.selectbox("윗잠 목표 선택 (맨 위 '⭐ [등업만]' 선택 시 순수 등업비만 계산)", filtered_m_opts, index=m_idx)
                         st.session_state.est_main_opt = main_opt_sel
                     m_info = MAPLE_MAIN_POT_OPTIONS[main_opt_sel]
                     with mc_top2:
@@ -2312,7 +1868,7 @@ with tab_maple:
                             st.info(
                                 f"⭐ **윗잠 순수 등업 견적 (`{m_start_t} ➔ {m_targ_t}`, 옵션 비용 0원):**\n"
                                 f"- 평일 평균: **{fmt_man(main_norm_cost, '메소')}** (`{m_tu_norm['mean_tries']:.1f}회`) | ✨ **미라클 평균: `{fmt_man(main_mira_cost, '메소')}`** (`{m_tu_mira['mean_tries']:.1f}회`)\n"
-                                f"- 🛡️ 100% 천장 합계(최악 기준): **`{fmt_man(m_tu_norm['ceil_cost'], '메소')}`**"
+                                f"- 🛡️ 천장 합계(최대 기준): **`{fmt_man(m_tu_norm['ceil_cost'], '메소')}`**"
                             )
                     else:
                         m_unit_c = float(MAPLE_CUBE_COST_TABLE["윗잠 (잠재능력)"][lv_bracket][m_targ_t])
@@ -2342,9 +1898,9 @@ with tab_maple:
                             f"👉 평일 기대값: **{fmt_man(main_norm_cost, '메소')}** / ✨ **미라클 데이: `{fmt_man(main_mira_cost, '메소')}`**"
                         )
 
-            # [파트 2] 아랫잠(에디셔널) - 순수 등업 전용 옵션 지원!
+            # [파트 2] 아랫잠(에디셔널) - 2026 본섭 정가 교정 & 순수 등업 지원
             with st.container(border=True):
-                use_adi_pot = st.checkbox("✨ [파트 2] 아랫잠(에디셔널) 견적 포함하기 (순수 등업만 / 옵션 포함 선택 가능)", value=st.session_state.est_use_adi)
+                use_adi_pot = st.checkbox("✨ [파트 2] 아랫잠(에디셔널) 견적 포함하기 (본섭 정가 교정 · 순수 등업만 / 옵션 포함)", value=st.session_state.est_use_adi)
                 st.session_state.est_use_adi = use_adi_pot
                 adi_norm_cost, adi_mira_cost = 0.0, 0.0
                 adi_p50_mira, adi_p85_mira, adi_p95_mira = 0.0, 0.0, 0.0
@@ -2354,7 +1910,7 @@ with tab_maple:
                     a_idx = filtered_a_opts.index(st.session_state.est_adi_opt) if st.session_state.est_adi_opt in filtered_a_opts else 0
                     ac_top1, ac_top2 = st.columns([1.8, 1.0])
                     with ac_top1:
-                        adi_opt_sel = st.selectbox(f"아랫잠 목표 선택 (맨 위 '⭐ [등업만]' 선택 시 순수 등업비만 계산!)", filtered_a_opts, index=a_idx)
+                        adi_opt_sel = st.selectbox("아랫잠 목표 선택 (맨 위 '⭐ [등업만]' 선택 시 순수 등업비만 계산)", filtered_a_opts, index=a_idx)
                         st.session_state.est_adi_opt = adi_opt_sel
                     a_info = MAPLE_ADI_POT_OPTIONS[adi_opt_sel]
                     with ac_top2:
@@ -2380,7 +1936,7 @@ with tab_maple:
                             st.info(
                                 f"⭐ **아랫잠(에디) 순수 등업 견적 (`{a_start_t} ➔ {a_targ_t}`, 옵션 비용 0원):**\n"
                                 f"- 평일 평균: **{fmt_man(adi_norm_cost, '메소')}** (`{a_tu_norm['mean_tries']:.1f}회`) | ✨ **미라클 평균: `{fmt_man(adi_mira_cost, '메소')}`** (`{a_tu_mira['mean_tries']:.1f}회`)\n"
-                                f"- 🛡️ 100% 천장 합계(최악 기준): **`{fmt_man(a_tu_norm['ceil_cost'], '메소')}`**"
+                                f"- 🛡️ 천장 합계(최대 기준): **`{fmt_man(a_tu_norm['ceil_cost'], '메소')}`**"
                             )
                     else:
                         a_unit_c = float(MAPLE_CUBE_COST_TABLE["아랫잠 (에디셔널)"][lv_bracket][a_targ_t])
@@ -2410,9 +1966,9 @@ with tab_maple:
                             f"👉 평일 기대값: **{fmt_man(adi_norm_cost, '메소')}** / ✨ **미라클 데이: `{fmt_man(adi_mira_cost, '메소')}`**"
                         )
 
-            # [파트 3] 스타포스 - 2025 개편 넥슨 공식 수식 + 시작→목표 구간 계산
+            # [파트 3] 스타포스 - 2026.03 개편 반영 (스타캐치 삭제 & 성공률 ×1.05 상시 적용)
             with st.container(border=True):
-                use_sf = st.checkbox("⭐ [파트 3] 스타포스 견적 포함하기 (2025 개편 넥슨 공식 수식 · 시작➔목표 구간 계산)", value=st.session_state.est_use_sf)
+                use_sf = st.checkbox("⭐ [파트 3] 스타포스 견적 포함하기 (2026.03 개편 · 스타캐치 ×1.05 상시 적용)", value=st.session_state.est_use_sf)
                 st.session_state.est_use_sf = use_sf
                 sf_norm_cost = 0.0
                 sf_event_cost = 0.0
@@ -2435,22 +1991,18 @@ with tab_maple:
                     sf_ev_name = st.selectbox("스타포스 이벤트 선택", sf_ev_list, index=sf_ev_idx)
                     st.session_state.est_sf_ev = sf_ev_name
 
-                    sf_o1, sf_o2 = st.columns(2)
-                    with sf_o1:
-                        sf_sg = st.checkbox("🛡️ 15~17성 파괴방지 적용 (+200% 비용)", value=bool(st.session_state.est_sf_sg))
-                        st.session_state.est_sf_sg = sf_sg
-                    with sf_o2:
-                        sf_sc = st.checkbox("🎯 스타캐치 성공 적용 (성공률 ×1.05)", value=bool(st.session_state.est_sf_sc))
-                        st.session_state.est_sf_sc = sf_sc
+                    sf_sg = st.checkbox("🛡️ 15~17성 파괴방지 적용 (+200% 비용)", value=bool(st.session_state.est_sf_sg))
+                    st.session_state.est_sf_sg = sf_sg
+                    st.caption("ℹ️ 2026.03 개편 반영: 스타캐치 미니게임 삭제로 성공률 ×1.05 상시 적용 / 파괴 시 12성 기본 복구 기준 (직전 별 유지 복구 선택 시 스페어·메소 비율이 달라질 수 있습니다.)")
 
-                    sf_norm_res = calc_starforce_expected(exact_lv, sf_start, sf_target, base_item_price, "📅 노이벤트 (평일 기준)", sf_sg, sf_sc)
-                    sf_ev_res = calc_starforce_expected(exact_lv, sf_start, sf_target, base_item_price, sf_ev_name, sf_sg, sf_sc)
+                    sf_norm_res = calc_starforce_expected(exact_lv, sf_start, sf_target, base_item_price, "📅 노이벤트 (평일 기준)", sf_sg)
+                    sf_ev_res = calc_starforce_expected(exact_lv, sf_start, sf_target, base_item_price, sf_ev_name, sf_sg)
 
                     sf_norm_cost = sf_norm_res["total_cost"]
                     sf_event_cost = sf_ev_res["total_cost"]
                     sf_desc = f"{exact_lv}제 {sf_start}➔{sf_target}성 (강화비 {fmt_man(sf_ev_res['meso_cost'], '메소')} + 파괴 {sf_ev_res['booms']:.2f}회)"
                     st.info(
-                        f"⭐ **{exact_lv}제 `{sf_start}성 ➔ {sf_target}성` 넥슨 공식 기댓값 ({'파방O' if sf_sg else '파방X'} / {'스타캐치O' if sf_sc else 'X'}):**\n"
+                        f"⭐ **{exact_lv}제 `{sf_start}성 ➔ {sf_target}성` 공식 기댓값 ({'파방O' if sf_sg else '파방X'} · ×1.05 상시):**\n"
                         f"- 평일 총합: **{fmt_man(sf_norm_cost, '메소')}** (메소 {fmt_man(sf_norm_res['meso_cost'], '메소')} + 평균 파괴 `{sf_norm_res['booms']:.2f}회`)\n"
                         f"- ✨ **선택 이벤트 총합: `{fmt_man(sf_event_cost, '메소')}`** (메소 `{fmt_man(sf_ev_res['meso_cost'], '메소')}` + 파괴 스페어 `{fmt_man(sf_ev_res['spare_cost'], '메소')}` / 평균 `{sf_ev_res['booms']:.2f}회`)"
                     )
@@ -2613,8 +2165,8 @@ with tab_maple:
                     st.markdown(f"###### 🛒 판정 1 (구매자 관점): 경매장 매물가(`{fmt_man(auction_finished_price, '메소')}`) vs 보정 직작 원가(`{fmt_man(fair_market_event, '메소')}`)")
                     if diff_from_fair < 0:
                         st.success(
-                            f"💎 **[꿀매물 / 사서 쓰는 게 이득!]** 경매장 매물이 넥슨 공식 직작 기대 원가(보정 {market_valuation_shift:+.0f}% 반영)보다 "
-                            f"**`{fmt_man(abs(diff_from_fair), '메소')}` 더 저렴합니다!** 직접 돌리지 말고 이 매물을 사서 마감하시는 게 이득입니다."
+                            f"💎 **[꿀매물 / 사서 쓰는 게 이득]** 경매장 매물이 공식 직작 기대 원가(보정 {market_valuation_shift:+.0f}% 반영)보다 "
+                            f"**`{fmt_man(abs(diff_from_fair), '메소')}` 더 저렴합니다.** 직접 돌리지 말고 매물을 사서 마감하는 편이 유리합니다."
                         )
                     else:
                         st.warning(
@@ -2628,11 +2180,11 @@ with tab_maple:
 
                     st.markdown(f"###### ⚖️ 판정 2 (장사꾼 관점): 직접 만들어 `{fmt_man(auction_finished_price, '메소')}`에 팔 때 (수수료 {fee_pct_str} 공제)")
                     if flip_profit_event > 0 and flip_profit_normal > 0:
-                        st.info(f"🟢 **[직작 장사 강력 추천]** 평일 평균 **`+{fmt_man(flip_profit_normal, '메소')}`** / ✨이벤트 평균 **`+{fmt_man(flip_profit_event, '메소')}`** 순마진!")
+                        st.info(f"🟢 **[직작 장사 추천]** 평일 평균 **`+{fmt_man(flip_profit_normal, '메소')}`** / ✨이벤트 평균 **`+{fmt_man(flip_profit_event, '메소')}`** 순마진")
                     elif flip_profit_event > 0:
-                        st.info(f"🟡 **[이벤트 전용 장사]** 평일은 적자(`{fmt_man(flip_profit_normal, '메소')}`)지만, ✨이벤트 날 제작 시 평균 **`+{fmt_man(flip_profit_event, '메소')}`** 흑자!")
+                        st.info(f"🟡 **[이벤트 전용 장사]** 평일은 적자(`{fmt_man(flip_profit_normal, '메소')}`)지만, ✨이벤트 날 제작 시 평균 **`+{fmt_man(flip_profit_event, '메소')}`** 흑자")
                     else:
-                        st.error(f"🔴 **[직작 판매 적자 경고]** 이벤트 날 만들어 팔아도 평균 **`{fmt_man(flip_profit_event, '메소')}` 손해**입니다.")
+                        st.error(f"🔴 **[직작 판매 적자 경고]** 이벤트 날 만들어 팔아도 평균 **`{fmt_man(flip_profit_event, '메소')}` 손해** 예상")
 
                 if st.button("📌 이 견적을 아래 비교 리스트에 저장하기", use_container_width=True):
                     net_s = auction_finished_price * fee_mult
@@ -2640,7 +2192,7 @@ with tab_maple:
                     df_fair = auction_finished_price - fair_market_event
                     mp_data["saved_evals"].append({
                         "아이템명": eval_item_name,
-                        "부위/구간": f"{part_short}({lv_bracket[:7]})",
+                        "부위/구간": f"{part_short}({lv_bracket.split(' ')[0]})",
                         "계산범위": mode_badge,
                         "평일원가": fmt_man(grand_total_normal, "메소"),
                         "✨이벤트원가": fmt_man(grand_total_event, "메소"),
@@ -2661,8 +2213,8 @@ with tab_maple:
 
         st.divider()
 
-        with st.expander("📚 [2026 넥슨 공식 데이터 총람] 잠재 4구간 정가표 · 에디 천장 기댓값 · 개편 스타포스 공식표", expanded=False):
-            st.markdown("##### 📌 1. 2026 넥슨 공식 잠재능력 1회 재설정 비용 정가표 (4구간)")
+        with st.expander("📚 [2026.12 본섭 공식 데이터 총람] 잠재 4구간 정가표 · 에디 천장 기댓값 · 개편 스타포스 공식표", expanded=False):
+            st.markdown("##### 📌 1. 넥슨 본섭 공식 잠재/에디 1회 재설정 비용 정가표 (4구간 · 에디 본섭 정가 교정 완료)")
             cost_guide_rows = []
             for c_type, brackets in MAPLE_CUBE_COST_TABLE.items():
                 for brk, tiers in brackets.items():
@@ -2673,7 +2225,7 @@ with tab_maple:
                     })
             st.dataframe(pd.DataFrame(cost_guide_rows), use_container_width=True, hide_index=True)
 
-            st.markdown("##### 📌 2. 2026 공식 등급업(천장 반영) 에픽 ➔ 레전드리 기댓값")
+            st.markdown("##### 📌 2. 공식 등급업(천장 반영) 에픽 ➔ 레전드리 기댓값")
             tier_guide_rows = []
             for c_type, brackets in MAPLE_CUBE_COST_TABLE.items():
                 for brk in brackets.keys():
@@ -2684,17 +2236,17 @@ with tab_maple:
                         "에픽->레전 평균(평일)": fmt_man(ep_norm["mean_cost"], "메소"),
                         "에픽->레전 평균(✨미라클)": fmt_man(ep_mira["mean_cost"], "메소"),
                         "50%중앙값(미라클)": fmt_man(ep_mira["p50_cost"], "메소"),
-                        "100%천장합계": fmt_man(ep_norm["ceil_cost"], "메소"),
+                        "천장합계": fmt_man(ep_norm["ceil_cost"], "메소"),
                     })
             st.dataframe(pd.DataFrame(tier_guide_rows), use_container_width=True, hide_index=True)
 
-            st.markdown("##### 📌 3. 2025 개편 넥슨 공식 스타포스 기대 메소 & 평균 파괴 횟수 (0성 출발 / 스타캐치 O / 파방 X / 스페어 제외)")
+            st.markdown("##### 📌 3. 2026.03 개편 스타포스 기대 메소 & 평균 파괴 횟수 (0성 출발 / ×1.05 상시 / 파방 X / 스페어 제외)")
             sf_guide_rows = []
             for lv_sample in [150, 160, 200, 250]:
-                r17 = calc_starforce_expected(lv_sample, 0, 17, 0.0, "✨ 샤이닝 스타포스 (비용 30% 할인 + 21성 이하 파괴 30% 감소)", False, True)
-                r18 = calc_starforce_expected(lv_sample, 0, 18, 0.0, "✨ 샤이닝 스타포스 (비용 30% 할인 + 21성 이하 파괴 30% 감소)", False, True)
-                r21 = calc_starforce_expected(lv_sample, 0, 21, 0.0, "✨ 샤이닝 스타포스 (비용 30% 할인 + 21성 이하 파괴 30% 감소)", False, True)
-                r22 = calc_starforce_expected(lv_sample, 0, 22, 0.0, "✨ 샤이닝 스타포스 (비용 30% 할인 + 21성 이하 파괴 30% 감소)", False, True)
+                r17 = calc_starforce_expected(lv_sample, 0, 17, 0.0, ev_shining, False)
+                r18 = calc_starforce_expected(lv_sample, 0, 18, 0.0, ev_shining, False)
+                r21 = calc_starforce_expected(lv_sample, 0, 21, 0.0, ev_shining, False)
+                r22 = calc_starforce_expected(lv_sample, 0, 22, 0.0, ev_shining, False)
                 sf_guide_rows.append({
                     "장비 레벨": f"{lv_sample}제",
                     "17성 (샤타)": f"{fmt_man(r17['meso_cost'], '메소')} (파괴 {r17['booms']:.2f}회)",
@@ -2706,13 +2258,13 @@ with tab_maple:
 # [파트 3 끝]
 # [파트 4 시작]
     # --------------------------------------------------------------------------
-    # 💱 [서브탭 3] 메소마켓 (1% 수수료 · 보유 메포 평단가 지갑 · 타섭 메포 지출 · AI 판독기)
+    # 💱 [서브탭 3] 메소마켓 (1% 수수료 · 보유 메포 평단가 지갑 · 타섭[W] 10% 관세 자동 계산 · AI 판독기)
     # --------------------------------------------------------------------------
     with mp_sub3:
-        st.markdown("#### 💱 메소마켓 포트폴리오 & 시세 트래커 (`1% 수수료 · 보유 평단가 · 타섭 메포 지출 차감`)")
+        st.markdown("#### 💱 메소마켓 포트폴리오 & 시세 트래커 (`1% 수수료 · 보유 평단가 · 타섭[W] 10% 관세 차감`)")
         st.caption(
             "메소 판매(메포 매수) 시 **1% 수수료**를 자동 반영해 **보유 메포 잔고와 실질 평단가(본전선)**를 실시간 추적합니다. "
-            "타 서버(`[W]`) 아이템 구매로 빠져나간 메포도 **`🛒 메포 지출`**로 기록해 잔고를 정확히 맞출 수 있습니다."
+            "타 서버(`[W]`) 아이템 구매로 빠져나간 **10% 관세 메포**도 자동 계산해 잔고에서 바로 차감할 수 있습니다."
         )
 
         mm_cfg = mp_data["meso_market_cfg"]
@@ -2794,7 +2346,7 @@ with tab_maple:
 
         # ── 상단 보유 메포 지갑 대시보드 ──
         with st.container(border=True):
-            st.markdown("##### 💼 내 보유 메이플포인트 지갑 현황 (1% 수수료 & 타섭 지출 차감 반영)")
+            st.markdown("##### 💼 내 보유 메이플포인트 지갑 현황 (1% 수수료 & 타섭 관세 차감 반영)")
             w1, w2, w3, w4, w5 = st.columns(5)
             w1.metric("💰 현재 보유 메포", f"{int(round(held_mp)):,} P", f"투입 원가: {cost_meso_eok:.2f}억")
             w2.metric("⚖️ 내 실질 평단가 (본전선)", f"{avg_held_rate:,.0f} P/억" if avg_held_rate > 0 else "-", "이 시세 미만 매도 시 이득")
@@ -2810,24 +2362,45 @@ with tab_maple:
 
         with col_mm_left:
             with st.container(border=True):
-                st.markdown("##### 📝 1. 메소마켓 체결 · 타섭 메포 지출 등록")
+                st.markdown("##### 📝 1. 메소마켓 체결 · 타섭[W] 10% 관세 지출 등록")
                 tx_type = st.radio(
                     "등록 유형 선택",
                     [
                         "🔵 메포 매수 (메소 판매 · 수수료 1%)",
                         "🔴 메포 매도 (메소 구매 · 수수료 0%)",
-                        "🛒 메포 지출 (타섭[W] 수수료/가위/템구매)"
+                        "🛒 메포 지출 (타섭[W] 10% 관세/가위/템구매)"
                     ],
                     horizontal=False,
                     key="mm_tx_type_radio"
                 )
 
                 if "지출" in tx_type:
-                    sp_c1, sp_c2 = st.columns([1.1, 1.5])
-                    with sp_c1:
-                        spend_mp_in = st.number_input("차감된 메이플포인트 (P)", min_value=1, value=2000, step=100, key="mm_spend_mp")
-                    with sp_c2:
-                        spend_memo_in = st.text_input("지출 사유 메모", placeholder="예: 타섭[W] 22성 앱솔 구매 10% 수수료", key="mm_spend_memo")
+                    use_w_tariff = st.checkbox("🌐 타 월드[W] 구매가 10% 관세로 메포 자동 계산하기", value=True, key="mm_use_w_tariff")
+                    if use_w_tariff:
+                        wt_c1, wt_c2 = st.columns(2)
+                        with wt_c1:
+                            w_item_eok = st.number_input("타섭[W] 매물 구매가 (억 메소)", min_value=0.01, value=10.0, step=1.0, format="%.2f", key="mm_w_eok")
+                        with wt_c2:
+                            w_rate_ref = st.number_input("관세 적용 시세 (1억당 P)", min_value=500.0, value=float(cur_watch_init), step=20.0, format="%.0f", key="mm_w_rate")
+                        spend_mp_in = max(1, int(round(w_item_eok * 0.10 * w_rate_ref)))
+                        spend_memo_in = st.text_input(
+                            "지출 사유 메모",
+                            placeholder=f"예: 타섭[W] {w_item_eok:.1f}억 템 구매 10% 관세",
+                            key="mm_spend_memo_w"
+                        )
+                        default_sp_memo = f"타섭[W] {w_item_eok:.2f}억 구매 10% 관세"
+                        st.caption(
+                            f"🌐 **타섭 10% 관세 자동 산출:** `{w_item_eok:.2f}억 × 10% × {w_rate_ref:,.0f}P` = **`-{spend_mp_in:,} P`** "
+                            f"(2026.12 패치 소비·기타·설치 최소 1P 반영)"
+                        )
+                    else:
+                        sp_c1, sp_c2 = st.columns([1.1, 1.5])
+                        with sp_c1:
+                            spend_mp_in = st.number_input("차감된 메이플포인트 (P)", min_value=1, value=2000, step=100, key="mm_spend_mp")
+                        with sp_c2:
+                            spend_memo_in = st.text_input("지출 사유 메모", placeholder="예: 플카가 구매, 타섭 관세 직접입력", key="mm_spend_memo")
+                        default_sp_memo = "타섭/템구매 메포 사용"
+
                     est_sp_eok = (spend_mp_in / avg_held_rate) if avg_held_rate > 0 else (spend_mp_in / max(100.0, cur_watch_init))
                     st.caption(f"👉 보유 잔고에서 **`-{spend_mp_in:,} P`** 차감 (현재 평단 기준 약 **`{est_sp_eok:.2f}억 메소`** 가치)")
                     if st.button("🛒 메포 지출 등록 (보유 잔고 차감)", type="primary", use_container_width=True):
@@ -2836,7 +2409,7 @@ with tab_maple:
                             "id": new_mm_id, "날짜": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
                             "구분": "🛒 메포 지출", "환율(1억당메포)": 0.0, "메소(억)": 0.0,
                             "수수료율(%)": 0.0, "총메이플포인트": int(spend_mp_in),
-                            "메모": spend_memo_in.strip() or "타섭/템구매 메포 사용", "삭제": False
+                            "메모": spend_memo_in.strip() or default_sp_memo, "삭제": False
                         })
                         save_json_local(MAPLE_FILE, mp_data)
                         st.session_state.mp_dirty = True
@@ -3111,7 +2684,7 @@ with tab_maple:
                     save_json_local(MAPLE_FILE, mp_data); st.session_state.mp_dirty = True; st.session_state.mp_editor_ver += 1; st.rerun()
 
     # --------------------------------------------------------------------------
-    # 📖 [서브탭 4] 메이플 장사 가계부 & 시세 족보
+    # 📖 [서브탭 4] 메이플 장사 가계부 & 시세 족보 (매입/판매 FIFO 등록 포함)
     # --------------------------------------------------------------------------
     with mp_sub4:
         mp_trades = mp_data["maple_trades"]
@@ -3152,40 +2725,155 @@ with tab_maple:
 
         st.divider()
 
-        st.markdown("##### 📥 1. 메이플 장사 물건 매입(또는 제작 원가) 등록하기")
-        mb_c1, mb_c2, mb_c3, mb_c4 = st.columns([2, 1.5, 1, 1.2])
-        with mb_c1:
-            mp_in_item = st.text_input("아이템 이름", placeholder="예: 미카엘라의 새 안경(드메2줄), 경축비", key="mp_in_item")
-        with mb_c2:
-            mp_in_price = st.number_input("개당 산 가격/제작원가 (만 메소)", min_value=0.0, value=10000.0, step=500.0, format="%.0f", key="mp_in_price")
-        with mb_c3:
-            mp_in_qty = st.number_input("수량 (개)", min_value=1, value=1, step=1, key="mp_in_qty")
-        with mb_c4:
-            st.write("")
-            if st.button("➕ 메이플 장부에 추가", type="primary", use_container_width=True):
-                if mp_in_item.strip():
-                    new_id = max([t.get("id", 0) for t in mp_trades], default=0) + 1
-                    mp_trades.append({
-                        "id": new_id, "item_name": mp_in_item.strip(), "buy_price": float(mp_in_price),
-                        "qty": int(mp_in_qty), "buy_date": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
-                        "status": "보유중", "sell_price": 0.0, "sell_date": "", "net_profit": 0.0
-                    })
+        mp_tab_buy, mp_tab_sell = st.tabs(["📥 1-A. 매입/제작원가 등록", "📤 1-B. 판매 장부 등록 (보유 매물 자동 차감)"])
+
+        with mp_tab_buy:
+            mb_c1, mb_c2, mb_c3, mb_c4 = st.columns([2, 1.5, 1, 1.2])
+            with mb_c1:
+                mp_in_item = st.text_input("아이템 이름", placeholder="예: 미카엘라의 새 안경(드메2줄), 경축비", key="mp_in_item")
+            with mb_c2:
+                mp_in_price = st.number_input("개당 산 가격/제작원가 (만 메소)", min_value=0.0, value=10000.0, step=500.0, format="%.0f", key="mp_in_price")
+            with mb_c3:
+                mp_in_qty = st.number_input("수량 (개)", min_value=1, value=1, step=1, key="mp_in_qty")
+            with mb_c4:
+                st.write("")
+                if st.button("➕ 메이플 장부에 추가", type="primary", use_container_width=True):
+                    if mp_in_item.strip():
+                        new_id = max([t.get("id", 0) for t in mp_trades], default=0) + 1
+                        mp_trades.append({
+                            "id": new_id, "item_name": mp_in_item.strip(), "buy_price": float(mp_in_price),
+                            "qty": int(mp_in_qty), "buy_date": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+                            "status": "보유중", "sell_price": 0.0, "sell_date": "", "net_profit": 0.0
+                        })
+                        save_json_local(MAPLE_FILE, mp_data)
+                        st.session_state.mp_dirty = True
+                        st.session_state.mp_editor_ver += 1
+                        st.toast(f"✅ [{mp_in_item.strip()}] {fmt_man(mp_in_price, '메소')} × {mp_in_qty}개 등록 완료!")
+                        st.rerun()
+                    else:
+                        st.warning("아이템 이름을 입력해 주세요!")
+
+            if mp_in_item.strip():
+                same_mp_hist = [t for t in mp_trades if t.get("item_name") == mp_in_item.strip()]
+                if same_mp_hist:
+                    tot_q = sum(int(t.get("qty", 1)) for t in same_mp_hist)
+                    avg_b = sum(float(t.get("buy_price", 0)) * int(t.get("qty", 1)) for t in same_mp_hist) / tot_q
+                    max_b = max(float(t.get("buy_price", 0)) for t in same_mp_hist)
+                    min_b = min(float(t.get("buy_price", 0)) for t in same_mp_hist)
+                    st.caption(f"💡 **[{mp_in_item.strip()}] 내 과거 족보:** 평균 매입가 **{fmt_man(avg_b, '메소')}** | 최고 매입가 **{fmt_man(max_b, '메소')}** | 최저 매입가 **{fmt_man(min_b, '메소')}** (누적 {tot_q}개 거래)")
+
+        with mp_tab_sell:
+            mp_held_by_name = {}
+            for t in mp_holding:
+                nm = t["item_name"]
+                mp_held_by_name.setdefault(nm, {"qty": 0, "cost_sum": 0.0, "batches": []})
+                q = int(t.get("qty", 1))
+                bp = float(t.get("buy_price", 0))
+                mp_held_by_name[nm]["qty"] += q
+                mp_held_by_name[nm]["cost_sum"] += bp * q
+                mp_held_by_name[nm]["batches"].append(t)
+
+            MP_DIRECT_SELL = "✏️ 직접 입력 (보유 목록 외 단건/드랍템 바로 판매 등록)"
+            mp_sell_opts = sorted(mp_held_by_name.keys()) + [MP_DIRECT_SELL]
+            sel_mp_sell = st.selectbox(
+                "판매할 아이템 선택 (보유 매물 선택 시 먼저 산 물량부터 자동 차감 · 과거 내역 보존)",
+                mp_sell_opts,
+                key=f"mp_sell_sel_{st.session_state.mp_editor_ver}"
+            )
+
+            if sel_mp_sell == MP_DIRECT_SELL:
+                mds_c1, mds_c2, mds_c3, mds_c4 = st.columns([1.8, 1.2, 1.2, 0.9])
+                with mds_c1:
+                    mds_name = st.text_input("아이템 이름", placeholder="예: 보스 드랍템, 직작 완제품", key="mp_ds_name")
+                with mds_c2:
+                    mds_buy = st.number_input("개당 원가(만, 드랍=0)", min_value=0.0, value=0.0, step=500.0, format="%.0f", key="mp_ds_buy")
+                with mds_c3:
+                    mds_sell = st.number_input("개당 판매가 (만 메소)", min_value=0.0, value=10000.0, step=500.0, format="%.0f", key="mp_ds_sell")
+                with mds_c4:
+                    mds_qty = st.number_input("수량", min_value=1, value=1, step=1, key="mp_ds_qty")
+                est_mds_net = round((mds_sell * fee_mult - mds_buy) * mds_qty, 1)
+                st.caption(f"👉 수수료({fee_pct_str}) 공제 후 순수익: **`{'+' if est_mds_net >= 0 else ''}{fmt_man(est_mds_net, '메소')}`**")
+                if st.button("💰 메이플 판매 장부에 직접 등록", type="primary", use_container_width=True, key="mp_btn_ds"):
+                    if mds_name.strip():
+                        new_id = max([t.get("id", 0) for t in mp_trades], default=0) + 1
+                        now_str_sell = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+                        mp_trades.append({
+                            "id": new_id, "item_name": mds_name.strip(), "buy_price": float(mds_buy),
+                            "qty": int(mds_qty), "buy_date": now_str_sell,
+                            "status": "판매완료", "sell_price": float(mds_sell),
+                            "sell_date": now_str_sell, "net_profit": est_mds_net
+                        })
+                        save_json_local(MAPLE_FILE, mp_data)
+                        st.session_state.mp_dirty = True
+                        st.session_state.mp_editor_ver += 1
+                        st.toast(f"💰 [{mds_name.strip()}] {mds_qty}개 판매 등록 완료!")
+                        st.rerun()
+                    else:
+                        st.warning("아이템 이름을 입력해 주세요!")
+            else:
+                mh_info = mp_held_by_name[sel_mp_sell]
+                mh_qty_max = mh_info["qty"]
+                mh_avg_buy = mh_info["cost_sum"] / mh_qty_max
+                mh_be_price = math.ceil(mh_avg_buy / fee_mult)
+
+                ms_c1, ms_c2, ms_c3 = st.columns([1.4, 1.0, 1.3])
+                with ms_c1:
+                    mp_sell_p = st.number_input("개당 판매가 (만 메소)", min_value=0.0, value=float(mh_be_price), step=500.0, format="%.0f", key=f"mp_sp_{sel_mp_sell}_{st.session_state.mp_editor_ver}")
+                with ms_c2:
+                    mp_sell_q = st.number_input(f"판매 수량 (최대 {mh_qty_max}개)", min_value=1, max_value=int(mh_qty_max), value=int(mh_qty_max), step=1, key=f"mp_sq_{sel_mp_sell}_{st.session_state.mp_editor_ver}")
+                with ms_c3:
+                    st.write("")
+                    do_mp_fifo = st.button("💰 판매 등록 & 보유 자동 차감", type="primary", use_container_width=True, key="mp_btn_fifo")
+
+                sim_rem = int(mp_sell_q)
+                sim_cost = 0.0
+                for b in sorted(mh_info["batches"], key=lambda x: x.get("id", 0)):
+                    bq = int(b.get("qty", 1))
+                    take = min(sim_rem, bq)
+                    sim_cost += float(b.get("buy_price", 0)) * take
+                    sim_rem -= take
+                    if sim_rem <= 0:
+                        break
+                est_mp_fifo = round((mp_sell_p * fee_mult * mp_sell_q) - sim_cost, 1)
+                st.caption(
+                    f"📦 **보유 `{mh_qty_max}개`** (평단 **{fmt_man(mh_avg_buy, '메소')}** / {fee_pct_str}본전 **{mh_be_price:,}만**) | "
+                    f"예상 순수익: **`{'🟢 +' if est_mp_fifo >= 0 else '🔴 '}{fmt_man(est_mp_fifo, '메소')}`**"
+                )
+
+                if do_mp_fifo:
+                    now_str_sell = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+                    rem_to_sell = int(mp_sell_q)
+                    tot_mp_net = 0.0
+                    for batch in sorted(mh_info["batches"], key=lambda x: x.get("id", 0)):
+                        if rem_to_sell <= 0:
+                            break
+                        cur_q = int(batch.get("qty", 1))
+                        bp = float(batch.get("buy_price", 0))
+                        if rem_to_sell >= cur_q:
+                            net = round((mp_sell_p * fee_mult - bp) * cur_q, 1)
+                            batch["sell_price"] = float(mp_sell_p)
+                            batch["sell_date"] = now_str_sell
+                            batch["net_profit"] = net
+                            batch["status"] = "판매완료"
+                            tot_mp_net += net
+                            rem_to_sell -= cur_q
+                        else:
+                            batch["qty"] = cur_q - rem_to_sell
+                            net = round((mp_sell_p * fee_mult - bp) * rem_to_sell, 1)
+                            new_id = max([t.get("id", 0) for t in mp_trades], default=0) + 1
+                            mp_trades.append({
+                                "id": new_id, "item_name": batch["item_name"], "buy_price": bp,
+                                "qty": int(rem_to_sell), "buy_date": batch.get("buy_date", ""),
+                                "status": "판매완료", "sell_price": float(mp_sell_p),
+                                "sell_date": now_str_sell, "net_profit": net
+                            })
+                            tot_mp_net += net
+                            rem_to_sell = 0
                     save_json_local(MAPLE_FILE, mp_data)
                     st.session_state.mp_dirty = True
                     st.session_state.mp_editor_ver += 1
-                    st.toast(f"✅ [{mp_in_item.strip()}] {fmt_man(mp_in_price, '메소')} × {mp_in_qty}개 등록 완료!")
+                    st.toast(f"💰 [{sel_mp_sell}] {mp_sell_q}개 판매 정산 완료! (순수익 {fmt_man(tot_mp_net, '메소')})")
                     st.rerun()
-                else:
-                    st.warning("아이템 이름을 입력해 주세요!")
-
-        if mp_in_item.strip():
-            same_mp_hist = [t for t in mp_trades if t.get("item_name") == mp_in_item.strip()]
-            if same_mp_hist:
-                tot_q = sum(int(t.get("qty", 1)) for t in same_mp_hist)
-                avg_b = sum(float(t.get("buy_price", 0)) * int(t.get("qty", 1)) for t in same_mp_hist) / tot_q
-                max_b = max(float(t.get("buy_price", 0)) for t in same_mp_hist)
-                min_b = min(float(t.get("buy_price", 0)) for t in same_mp_hist)
-                st.caption(f"💡 **[{mp_in_item.strip()}] 내 과거 족보:** 평균 매입가 **{fmt_man(avg_b, '메소')}** | 최고 매입가 **{fmt_man(max_b, '메소')}** | 최저 매입가 **{fmt_man(min_b, '메소')}** (누적 {tot_q}개 거래)")
 
         st.divider()
 
@@ -3298,7 +2986,7 @@ with tab_maple:
 
         st.divider()
 
-        with st.expander("📖 3. 메이플 매입 족보 (시세 변동 `%` 보정 지원) & 과거 거래 영수증 / 엑셀(CSV) 다운로드", expanded=False):
+        with st.expander("📖 3. 메이플 매입·판매 시세 족보 (시세 `%` 보정 지원) & 과거 거래 영수증 / 엑셀(CSV) 다운로드", expanded=False):
             if not mp_trades:
                 st.caption("아직 등록된 메이플 장사 내역이 없습니다.")
             else:
@@ -3332,7 +3020,10 @@ with tab_maple:
                     mp_jokbo_map.setdefault(nm, {
                         "아이템명": nm, "총 매입수량": 0, "매입합계": 0.0,
                         "최고 매입가": 0.0, "최저 매입가": float('inf'),
-                        "판매수량": 0, "판매합계": 0.0, "누적 순수익": 0.0, "최근 거래일": ""
+                        "판매수량": 0, "판매합계": 0.0,
+                        "최고 판매가": 0.0, "최저 판매가": float('inf'),
+                        "최근 판매가": 0.0, "최근 판매일": "",
+                        "누적 순수익": 0.0, "최근 거래일": ""
                     })
                     jb = mp_jokbo_map[nm]
                     q = int(t.get("qty", 1))
@@ -3344,8 +3035,15 @@ with tab_maple:
                     if str(t.get("buy_date", "")) > jb["최근 거래일"]:
                         jb["최근 거래일"] = str(t.get("buy_date", ""))[:10]
                     if t.get("status") == "판매완료":
+                        sp = float(t.get("sell_price", 0))
+                        sd = str(t.get("sell_date", ""))
                         jb["판매수량"] += q
-                        jb["판매합계"] += float(t.get("sell_price", 0)) * q
+                        jb["판매합계"] += sp * q
+                        if sp > jb["최고 판매가"]: jb["최고 판매가"] = sp
+                        if sp < jb["최저 판매가"]: jb["최저 판매가"] = sp
+                        if sd >= jb["최근 판매일"]:
+                            jb["최근 판매일"] = sd
+                            jb["최근 판매가"] = sp
                         jb["누적 순수익"] += float(t.get("net_profit", 0))
 
                 mp_jokbo_rows = []
@@ -3354,15 +3052,18 @@ with tab_maple:
                     adj_avg_buy = avg_buy * mp_mult
                     adj_be_price = math.ceil(adj_avg_buy / fee_mult)
                     avg_sell_str = f"{int(jb['판매합계']/jb['판매수량']):,}만" if jb["판매수량"] > 0 else "판매전"
+                    sell_range_str = f"{int(jb['최고 판매가']):,}만 / {int(jb['최저 판매가']):,}만" if jb["판매수량"] > 0 else "-"
+                    last_sell_str = f"{int(jb['최근 판매가']):,}만" if jb["판매수량"] > 0 else "-"
                     mp_jokbo_rows.append({
                         "아이템명": nm,
-                        "누적매입": f"{jb['총 매입수량']}개",
+                        "누적거래": f"매입{jb['총 매입수량']}/판매{jb['판매수량']}",
                         "원본 평단가": f"{int(avg_buy):,}만",
                         f"보정 평단가({mp_shift:+.0f}%)": f"{int(adj_avg_buy):,}만 ({fmt_man(adj_avg_buy, '메소')})",
-                        "최고비싸게산값": f"{int(jb['최고 매입가']):,}만",
-                        "최저매입가": f"{int(jb['최저 매입가']):,}만",
+                        "최고/최저매입": f"{int(jb['최고 매입가']):,}만 / {int(jb['최저 매입가']):,}만",
                         f"보정 {fee_pct_str}본전가": f"{adj_be_price:,}만",
                         "평균판매가": avg_sell_str,
+                        "최고/최저판매": sell_range_str,
+                        "최근판매가": last_sell_str,
                         "누적순수익": fmt_man(jb["누적 순수익"], "메소"),
                     })
 
@@ -3380,7 +3081,8 @@ with tab_maple:
                         "아이템명": t["item_name"], "수량": int(t.get("qty", 1)),
                         "산가격(만)": float(t["buy_price"]), "판가격(만)": float(t.get("sell_price", 0.0)),
                         "순수익": fmt_man(t.get("net_profit", 0), "메소") if t.get("status") == "판매완료" else "-",
-                        "매입일시": t.get("buy_date", ""), "보유중복구": False, "삭제": False
+                        "매입일시": t.get("buy_date", ""), "판매일시": t.get("sell_date", ""),
+                        "보유중복구": False, "삭제": False
                     })
                 if mp_hist_rows:
                     edited_mp_hist = st.data_editor(
@@ -3394,6 +3096,7 @@ with tab_maple:
                             "판가격(만)": st.column_config.NumberColumn("✏️판 가격(만)", width="small", min_value=0.0, step=500.0, format="%d만"),
                             "순수익": st.column_config.TextColumn(f"순수익({fee_pct_str}제외)", width="small", disabled=True),
                             "매입일시": st.column_config.TextColumn("매입일시", width="small", disabled=True),
+                            "판매일시": st.column_config.TextColumn("판매일시", width="small", disabled=True),
                             "보유중복구": st.column_config.CheckboxColumn("↩️보유중복구", width="small"),
                             "삭제": st.column_config.CheckboxColumn("🗑️삭제", width="small")
                         },

@@ -1,5 +1,5 @@
 {
-  "last_daily_date": "2026-12-28",
+  "last_daily_date": "2026-12-30",
   "daily_tasks": {
     "quest": false,
     "factory": false,
@@ -394,6 +394,17 @@
       "buy_price": 41.0,
       "qty": 136,
       "buy_date": "2026-12-28 21:24",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
+    },
+    {
+      "id": 35,
+      "item_name": "바람의결정체",
+      "buy_price": 40.0,
+      "qty": 282,
+      "buy_date": "2026-12-30 13:45",
       "status": "보유중",
       "sell_price": 0.0,
       "sell_date": "",

@@ -1,5 +1,5 @@
 {
-  "last_daily_date": "2026-12-30",
+  "last_daily_date": "2026-12-31",
   "daily_tasks": {
     "quest": false,
     "factory": false,
@@ -8,8 +8,8 @@
   "client2_farm": {
     "current_money": 0.0,
     "drop_item_name": "선조희조각",
-    "drop_item_price": 50.0,
-    "drops_per_hour": 10.0,
+    "drop_item_price": 90.0,
+    "drops_per_hour": 6.0,
     "extra_hourly_man": 0.0,
     "daily_hours": 2.0,
     "targets": [
@@ -427,6 +427,17 @@
       "buy_price": 50.0,
       "qty": 171,
       "buy_date": "2026-12-30 13:48",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
+    },
+    {
+      "id": 38,
+      "item_name": "불의결정체",
+      "buy_price": 42.0,
+      "qty": 333,
+      "buy_date": "2026-12-31 11:20",
       "status": "보유중",
       "sell_price": 0.0,
       "sell_date": "",

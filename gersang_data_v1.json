@@ -7,7 +7,7 @@
   },
   "client2_farm": {
     "current_money": 0.0,
-    "drop_item_name": "선조희조각",
+    "drop_item_name": "선조의영혼석",
     "drop_item_price": 90.0,
     "drops_per_hour": 6.0,
     "extra_hourly_man": 0.0,
@@ -438,6 +438,17 @@
       "buy_price": 42.0,
       "qty": 333,
       "buy_date": "2026-12-31 11:20",
+      "status": "보유중",
+      "sell_price": 0.0,
+      "sell_date": "",
+      "net_profit": 0.0
+    },
+    {
+      "id": 39,
+      "item_name": "뇌정석",
+      "buy_price": 31.0,
+      "qty": 346,
+      "buy_date": "2026-12-31 11:22",
       "status": "보유중",
       "sell_price": 0.0,
       "sell_date": "",
